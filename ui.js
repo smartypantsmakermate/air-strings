@@ -1,5 +1,8 @@
 /* Controls: dock, sheets, tracks, export, start screen. */
 window.UI ||= {};
+// A browser can hold an older index.html than these scripts. If so, fetch the matching page once.
+const BUILD = '6';
+if (document.querySelector('meta[name=build]')?.content !== BUILD) { let again; try { again = sessionStorage.getItem('build') === BUILD; sessionStorage.setItem('build', BUILD); } catch { again = true; } if (!again) location.replace(location.pathname + '?b=' + BUILD); }
 {
   const $ = i => document.getElementById(i), S = Studio, song = S.song, cap = s => Math.round(s * 100) + '%';
   const I = d => `<svg viewBox="0 0 20 20"><path d="${d}"/></svg>`, PLAY = I('M5 3l12 7-12 7z'), STOP = I('M4 4h12v12H4z'), BACK = I('M4 3h3v14H4zM17 3v14L7 10z');
@@ -47,17 +50,18 @@ window.UI ||= {};
   $('camB').onclick = () => document.body.classList.contains('cam') ? App.camOff() : camOn();
   async function camOn() {
     $('help').hidden = true; msg('Starting the camera…');
-    try { await App.camera(p => msg(p < 1 ? `Loading hand tracking, ${Math.round(p * 100)}%` : 'Starting hand tracking…')); msg('Prop the phone up and show both hands. Pinch and pull to stretch a string. To resize one, point at an end dot, hold for a moment, then move.', 12000); sync(); if (S.ctx?.state !== 'running') S.audio(); if (Tutor.due) Tutor.start('cam'); return true; }
-    catch (e) { console.warn(e); msg(''); sync(); camHelp(e.name); return false; }
+    try { await App.camera(p => msg(p < 1 ? `Loading hand tracking, ${Math.round(p * 100)}%` : 'Starting hand tracking…')); msg('Prop the phone up and show both hands. Pinch and pull to stretch a string. To resize one, point at an end dot, hold for a moment, then move.', 12000); sync(); if (S.ctx?.state !== 'running') S.audio(); }
+    catch (e) { console.warn(e); msg(''); sync(); camHelp(e.name, e); return false; }
+    if (Tutor.due) Tutor.start('cam'); return true;
   }
   const touchHint = () => { if (Tutor.due) Tutor.start('touch'); else msg('Swipe across the strings. Hold two fingers down and spread them to add a string. Drag an end dot to make a string longer or shorter.', 8000); };
-  function camHelp(why) {
+  function camHelp(why, err) {
     const ios = S.IOS, inApp = inClaude || /Instagram|FBAN|FBAV|Line\//.test(navigator.userAgent), blocked = /NotAllowed|Security|NoCameraApi/.test(why);
-    const [t, steps] = !blocked ? why === 'NotFoundError' ? ['No camera was found', ['This device has no camera that the browser can use.']] : /NotReadable|Abort/.test(why) ? ['The camera is busy', ['Close other apps that use the camera, such as FaceTime or the Camera app.', 'Then press Try again.']] : ['Hand tracking did not load', ['Check your internet connection.', 'Then press Try again.']]
+    const [t, steps] = !blocked ? why === 'NotFoundError' ? ['No camera was found', ['This device has no camera that the browser can use.']] : /NotReadable|Abort/.test(why) ? ['The camera is busy', ['Close other apps that use the camera, such as FaceTime or the Camera app.', 'Then press Try again.']] : ['Hand tracking did not load', ['Reload this page and try again.', 'If it happens again, send a screenshot of this message.']]
       : inApp ? ['The camera is blocked in this view', [inClaude ? 'The Claude phone app does not give pages the camera or microphone.' : 'This app does not give pages the camera.', `Copy this page’s link and paste it into the address bar of ${ios ? 'Safari' : 'Chrome'}. Tapping the link can bring you back to the app.`, 'If you are already in a browser, allow the camera when asked, then press Try again.']]
       : ios ? ['The camera is blocked', ['Tap the button at the left of Safari’s address bar, then Website Settings, and set Camera to Allow.', 'If it is not there, open the iPhone’s Settings, then Apps, Safari, Camera.', 'Reload this page.']]
       : ['The camera is blocked', ['Tap the icon at the left of the address bar, then Permissions, and allow Camera.', 'Reload this page.']];
-    $('helpT').textContent = t; $('helpL').replaceChildren(...steps.map(x => Object.assign(document.createElement('li'), {textContent: x}))); $('help').hidden = false; $('helpR').focus();
+    $('helpT').textContent = t; $('helpL').replaceChildren(...steps.map(x => Object.assign(document.createElement('li'), {textContent: x}))); $('helpE').textContent = blocked || why === 'NotFoundError' ? '' : 'Details: ' + String(err?.message || err || why).slice(0, 160); $('help').hidden = false; $('helpR').focus();
   }
   $('helpR').onclick = () => { S.audio(); camOn(); }; $('helpX').onclick = () => { $('help').hidden = true; touchHint(); };
 
@@ -132,6 +136,7 @@ window.UI ||= {};
     $('vroom').value = song.vox.room; $('vecho').value = song.vox.echo; $('vroomO').textContent = cap(song.vox.room); $('vechoO').textContent = cap(song.vox.echo); $('mic').value = song.vox.mic;
     if (!$('syncN').textContent) $('syncN').textContent = 'With headphones on, the mic hears only your voice. Bluetooth headphones play late, so use wired ones or the phone speaker while recording. “Line up my voice” measures this phone’s delay: press it once with the speaker on.';
   }
+  UI.trackFail = e => { Tutor.active && Tutor.finish(); camHelp('TrackError', e); };
   $('tutB').onclick = () => { if (!$('intro').hidden) return; show(); if (S.playing) S.stop(); Tutor.start(document.body.classList.contains('cam') ? 'cam' : 'touch'); };
   UI.say = msg; UI.tracks = drawTracks; UI.sync = sync; S.onchange = sync;
   let offAt = 0;

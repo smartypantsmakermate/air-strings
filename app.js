@@ -165,13 +165,13 @@ const App = (() => {
     }
     for (const h of hands) if (h.pts) drawHand(g, h.pts, h.pinch);
     g.fillStyle = col; parts = parts.filter(p => (p.t -= dt * 1.8) > 0); for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 300 * dt; g.globalAlpha = p.t; g.fillRect(p.x, p.y, 3, 3); } g.globalAlpha = 1;
-    globalThis.UI?.frame?.(now); requestAnimationFrame(frame);
+    requestAnimationFrame(frame); globalThis.UI?.frame?.(now);
   }
   function size() { const r = cv.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1); W = r.width || 1; H = r.height || 1; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0); }
   new ResizeObserver(size).observe(cv); size(); requestAnimationFrame(frame);
 
   // Camera and hand model
-  const S2 = {cpu: null}; let model = null, lastV = -1, stats = {n: 0, run: 0, ms: 0, hands: 0};
+  const S2 = {cpu: null}; let model = null, lastV = -1, stats = {n: 0, run: 0, bad: 0, ms: 0, hands: 0};
   async function bytes(url, on) { const r = await fetch(url); if (!r.ok) throw Error(url + ' ' + r.status); const out = []; for (const rd = r.body.getReader();;) { const {done, value} = await rd.read(); if (done) break; out.push(value); on(value.length); } return new Blob(out, {type: 'application/wasm'}); }
   async function loadModel(prog) {
     if (model) return; let got = 0; const on = n => prog(Math.min(1, (got += n) / 17.4e6));
@@ -179,8 +179,8 @@ const App = (() => {
     let bin = URL.createObjectURL(wasm); try { await fetch(bin); } catch { bin = 'vendor/vision_wasm_internal.wasm'; }
     const fs = {wasmLoaderPath: new URL('vendor/vision_wasm_internal.js', location.href).href, wasmBinaryPath: bin}, buf = new Uint8Array(await task.arrayBuffer());
     const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), make = d => V.HandLandmarker.createFromOptions(fs, {baseOptions: {modelAssetBuffer: buf.slice(), delegate: d}, runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: .4, minHandPresenceConfidence: .4, minTrackingConfidence: .4});
-    S2.cpu = () => make('CPU');
-    try { model = await make(ios || new URLSearchParams(location.search).has('cpu') ? 'CPU' : 'GPU'); } catch (e) { S2.cpu = null; console.warn('GPU tracking unavailable, using CPU', e); model = await make('CPU'); }
+    S2.iosCpu = ios; const first = ios || new URLSearchParams(location.search).has('cpu') ? 'CPU' : 'GPU'; S2.cpu = () => make(first === 'CPU' ? 'GPU' : 'CPU');
+    try { model = await make(first); } catch (e) { const other = S2.cpu; S2.cpu = null; console.warn('Trying the other processor for tracking', e); model = await other(); }
   }
   async function camera(prog) {
     if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(Error('no camera'), {name: 'NoCameraApi'});
@@ -189,14 +189,20 @@ const App = (() => {
     document.body.classList.add('cam'); st.getVideoTracks()[0].onended = () => camOff(); loop();
   }
   function camOff() { video.srcObject?.getTracks().forEach(t => t.stop()); video.srcObject = null; hands.forEach(release); hands = []; document.body.classList.remove('cam'); globalThis.UI?.sync?.(); }
-  function loop() {
-    if (!video.srcObject) return; const again = () => video.requestVideoFrameCallback ? video.requestVideoFrameCallback(loop) : requestAnimationFrame(loop);
-    if (video.currentTime !== lastV && video.videoWidth) {
-      lastV = video.currentTime; const now = performance.now(); let r; try { r = model.detectForVideo(video, now); } catch (e) { console.warn(e); return again(); }
+  // New camera frames are announced by requestVideoFrameCallback, but Safari can stop announcing them.
+  // So the loop runs on the screen's own clock and falls back to the video's time when announcements dry up.
+  let frameNew = false, frameAt = 0, turn = 0, lastRun = 0;
+  function announce(me) { if (me !== turn || !video.requestVideoFrameCallback) return; video.requestVideoFrameCallback(() => { frameNew = true; frameAt = performance.now(); announce(me); }); }
+  function loop(me) {
+    if (!me) { me = ++turn; frameAt = 0; lastV = -1; announce(me); } if (!video.srcObject || me !== turn) return;
+    const again = () => requestAnimationFrame(() => loop(me)), t0 = performance.now(), heard = t0 - frameAt < 250;
+    if (video.videoWidth && (heard ? frameNew : video.currentTime !== lastV && t0 - lastRun > 28)) {
+      frameNew = false; lastRun = t0;
+      lastV = video.currentTime; const now = performance.now(); let r; try { r = model.detectForVideo(video, now); } catch (e) { if (++stats.bad === 12) { console.warn(e); stats.bad = 0; if (S2.cpu) { const mk = S2.cpu; S2.cpu = null; mk().then(m => model = m).catch(() => {}); } else { model = null; camOff(); globalThis.UI?.trackFail?.(e); return; } } return again(); } stats.bad = 0;
       const vw = video.videoWidth, vh = video.videoHeight, k = Math.max(W / vw, H / vh), mirror = !$('cam').dataset.flat;
       const f = (r.landmarks || []).map(l => l.map(p => ({x: W / 2 + (mirror ? .5 - p.x : p.x - .5) * vw * k, y: H / 2 + (p.y - .5) * vh * k})));
       track(f, now);
-      if (++stats.run === 25 && stats.ms > 90 && S2.cpu) { const mk = S2.cpu; S2.cpu = null; mk().then(m => { const old = model; model = m; old.close(); stats.ms = 0; }).catch(() => {}); } // slow graphics chip: the main processor is quicker
+      if (++stats.run === 25 && stats.ms > 90 && S2.cpu && !S2.iosCpu) { const mk = S2.cpu; S2.cpu = null; mk().then(m => { const old = model; model = m; old.close(); stats.ms = 0; }).catch(() => {}); } // slow graphics chip: the main processor is quicker
       stats.n++; stats.ms += (performance.now() - now - stats.ms) * .1; stats.hands = f.length;
     }
     again();

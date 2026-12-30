@@ -10,8 +10,8 @@ button:disabled{opacity:.45}
 svg{width:20px;height:20px;flex:none;fill:currentColor}
 [hidden]{display:none!important}
 #view{position:relative;flex:1;min-height:0;background:radial-gradient(120% 90% at 50% 20%,#4a1713,#17090c 75%)}
-#cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);filter:brightness(.72);display:none}
-.cam #cam{display:block}
+#cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);opacity:0}
+.cam #cam{opacity:1}.cam #stage{background:#0000004d}
 #stage{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 #tools{position:absolute;top:max(8px,env(safe-area-inset-top));left:10px;right:10px;display:flex;gap:6px;justify-content:flex-end;pointer-events:none}
 #tools>*{pointer-events:auto}#tools>select,#tools>button[aria-pressed=false],#tools>button:not([aria-pressed]){background-color:#17090cd9}
@@ -81,3 +81,4 @@ summary{min-height:40px;display:flex;align-items:center;cursor:pointer;color:var
 #help{position:fixed;inset:0;z-index:15;background:#000a;display:grid;place-items:center;padding:16px}
 #help>div{background:#fff1dc;color:#2a0f0d;border-radius:20px;padding:22px;max-width:440px;max-height:90%;overflow-y:auto}
 #help ol{padding-left:22px;margin:14px 0 18px}#help li{margin-bottom:8px}#help #helpX{color:var(--cream)}
+#helpE{font-size:14px;opacity:.75;margin:-8px 0 14px;overflow-wrap:anywhere}#helpE:empty{display:none}
