@@ -3,6 +3,8 @@ const App = (() => {
   const $ = i => document.getElementById(i), song = Studio.song, cv = $('stage'), g = cv.getContext('2d'), video = $('cam');
   const SCALES = {major: ['Major', [0,2,4,5,7,9,11]], minor: ['Minor', [0,2,3,5,7,8,10]], pentmaj: ['Major pentatonic', [0,2,4,7,9], 'major'], pentmin: ['Minor pentatonic', [0,3,5,7,10], 'minor'], blues: ['Blues', [0,3,5,6,7,10], 'minor'], dorian: ['Dorian', [0,2,3,5,7,9,10]], mixo: ['Mixolydian', [0,2,4,5,7,9,10]], harm: ['Harmonic minor', [0,2,3,5,7,8,11]], chrom: ['Chromatic', [0,1,2,3,4,5,6,7,8,9,10,11], 'major']};
   const NOTES = ['C','C♯','D','E♭','E','F','F♯','G','A♭','A','B♭','B'];
+  const tell = (t, d) => globalThis.UI?.event?.(t, d);
+  let keep = null; // the player's own strings while the tutorial borrows the stage
   let W = 1, H = 1, strs = [], sid = 1, parts = [], hist = [];
 
   // Notes. A string remembers its step in the scale, so key and scale changes retune it.
@@ -31,7 +33,7 @@ const App = (() => {
     const use = kind !== 'scale' && kind !== 'empty' && n !== 7 ? set.map(([d]) => { // chord degrees come from the parent scale
       const par = SCALES[sc()[2]][1], order = {pop: [0, 4, 5, 3], fifties: [0, 5, 3, 4], minor: [5, 3, 0, 4]}[kind]; return order; })[0].map(k => { const p = SCALES[sc()[2]][1][k]; let b = 0, bd = 99; sc()[1].forEach((v, i) => { if (Math.abs(v - p) < bd) { bd = Math.abs(v - p); b = i; } }); return [b, 1]; }) : set;
     use.forEach(([d, ch], i) => { const y = .2 + .6 * (use.length < 2 ? .5 : i / (use.length - 1)), l = kind === 'scale' ? .4 - .15 * i / use.length : .36; add({x1: .5 - l, x2: .5 + l, y1: 1 - y + .035, y2: 1 - y - .035, d, ch: !!ch}); });
-    Studio.save(); if (Studio.ctx) Studio.warm();
+    tell('layout'); Studio.save(); if (Studio.ctx) Studio.warm();
   }
   function undo() { const h = hist.pop(); if (h == null) return; strs = JSON.parse(h).map(s => ({a: 0, u: .5, h: 0, hot: {}, ...s})); Studio.save(); }
   function clear() { if (strs.length) { snap(); strs = []; Studio.save(); } }
@@ -42,7 +44,7 @@ const App = (() => {
     Studio.pluck({s: s.id, n: notes(s), v, p: (mx - .5) * .7});
     if (!still) for (let i = 0; i < 6 + v * 12; i++) parts.push({x: mx * W, y: my * H, vx: (Math.random() - .5) * 260 * v, vy: (Math.random() - .7) * 260 * v, t: 1});
     if (parts.length > 160) parts.splice(0, parts.length - 160);
-    beat = 1;
+    beat = 1; tell('pluck');
   }
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches; let beat = 0;
 
@@ -61,8 +63,8 @@ const App = (() => {
   }
   const held = s => hands.some(h => h.grab?.s === s || (h.point?.on && h.point.s === s)) || [...touch.values()].some(t => t.grab?.s === s);
   function moveEnd(gr, x, y) { const s = gr.s; s['x' + gr.k] = Math.min(1, Math.max(0, x / W)); s['y' + gr.k] = Math.min(1, Math.max(0, y / H)); s.d = toDeg(len(s)); s.a = Math.max(s.a, .12); }
-  function drop(gr) { const s = gr.s; if (!strs.includes(s) || held(s)) return; if (len(s) < ref() * .13) strs = strs.filter(x => x !== s); else if (!Studio.recording) pluck(s, .4, .5); Studio.save(); if (Studio.ctx) Studio.warm(); }
-  function stretch(a, b, ax, ay, bx, by) { if (strs.length >= 14) return; snap(); const s = add({x1: ax / W, y1: ay / H, x2: bx / W, y2: by / H, d: 0, ch: song.chord}); s.d = toDeg(len(s)); a.grab = {s, k: 1}; b.grab = {s, k: 2}; a.free = b.free = a.pull = b.pull = null; }
+  function drop(gr) { const s = gr.s; if (!strs.includes(s) || held(s)) return; if (len(s) < ref() * .13) strs = strs.filter(x => x !== s); else { const fresh = s.fresh; s.fresh = 0; if (!Studio.recording) pluck(s, .4, .5); tell(fresh ? 'made' : 'resized'); } Studio.save(); if (Studio.ctx) Studio.warm(); }
+  function stretch(a, b, ax, ay, bx, by) { if (strs.length >= 14) return; snap(); const s = add({x1: ax / W, y1: ay / H, x2: bx / W, y2: by / H, d: 0, ch: song.chord}); s.fresh = 1; s.d = toDeg(len(s)); a.grab = {s, k: 1}; b.grab = {s, k: 2}; a.free = b.free = a.pull = b.pull = null; }
 
   // Hands. found: [[{x,y} × 21] ...] in stage pixels; now in ms.
   let hands = [];
@@ -116,7 +118,7 @@ const App = (() => {
   function letGo(h) {
     const {s, k} = h.point; h.point = null; h.spent = {s, k}; if (!strs.includes(s)) return;
     const L = len(s), min = ref() * .15; if (L < min) { const o = 3 - k, a = L > 1 ? Math.atan2((s['y' + k] - s['y' + o]) * H, (s['x' + k] - s['x' + o]) * W) : 0, f = Math.cos(a) * min / W, g = Math.sin(a) * min / H, q = v => Math.min(1, Math.max(0, v)); s['x' + k] = q(s['x' + o] + f); s['y' + k] = q(s['y' + o] + g); s.d = toDeg(len(s)); }
-    if (!Studio.recording) pluck(s, .4, .5); Studio.save(); if (Studio.ctx) Studio.warm();
+    if (!Studio.recording) pluck(s, .4, .5); tell('resized'); Studio.save(); if (Studio.ctx) Studio.warm();
   }
   function release(h) {
     if (h.point?.on) letGo(h); h.point = null;
@@ -199,6 +201,8 @@ const App = (() => {
     }
     again();
   }
-  return {SCALES, NOTES, layout, undo, clear, pluck, allNotes, track, camera, camOff, stats, drawHand, pointing, name, notes, get W() { return W; }, get H() { return H; }, get list() { return strs; }, get handsNow() { return hands; },
-    strings: () => strs.map(({x1, y1, x2, y2, d, ch, id}) => ({x1, y1, x2, y2, d, ch, id})), setStrings(a) { strs = a.map(s => ({a: 0, u: .5, h: 0, hot: {}, ...s})); }};
+  const plain = () => strs.map(({x1, y1, x2, y2, d, ch, id}) => ({x1, y1, x2, y2, d, ch, id}));
+  const api = {SCALES, NOTES, layout, undo, clear, pluck, allNotes, track, camera, camOff, stats, drawHand, pointing, name, notes, get W() { return W; }, get H() { return H; }, get list() { return strs; }, get handsNow() { return hands; },
+strings: () => keep || plain(), borrow() { keep ||= plain(); hist = []; }, giveBack() { if (!keep) return; const k = keep; keep = null; hist = []; api.setStrings(k); Studio.save(); }, setStrings(a) { strs = a.map(s => ({a: 0, u: .5, h: 0, hot: {}, ...s})); }};
+  return api;
 })();

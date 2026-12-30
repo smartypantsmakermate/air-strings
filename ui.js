@@ -1,5 +1,5 @@
 /* Controls: dock, sheets, tracks, export, start screen. */
-window.UI = {};
+window.UI ||= {};
 {
   const $ = i => document.getElementById(i), S = Studio, song = S.song, cap = s => Math.round(s * 100) + '%';
   const I = d => `<svg viewBox="0 0 20 20"><path d="${d}"/></svg>`, PLAY = I('M5 3l12 7-12 7z'), STOP = I('M4 4h12v12H4z'), BACK = I('M4 3h3v14H4zM17 3v14L7 10z');
@@ -35,7 +35,7 @@ window.UI = {};
   // Transport
   $('playB').onclick = () => S.playing ? S.stop() : S.pos > .05 && S.pos >= S.length() - .05 ? S.seek(0) : S.start(false).catch(() => toast('Sound is off. Press the red bar at the top.'));
   $('rec').onclick = async () => {
-    if (S.recording) { const n = S.tracks.length; S.stop(); const m = S.tracks.length - n; if (m) { const t = S.tracks.slice(n), v = t.find(x => x.kind === 'voice'); toast(v?.hot ? 'Take saved, but the voice was too loud and distorted.' : v?.quiet ? 'Take saved, but the voice is very quiet.' : 'Take saved.', 'Discard', () => { t.forEach(x => S.remove(x)); drawTracks(); }); } else toast('Nothing was played, so no take was saved.'); drawTracks(); return; }
+    if (S.recording) { const n = S.tracks.length; S.stop(); const m = S.tracks.length - n; if (Tutor.active && m) UI.event('take', S.tracks.slice(n)); else if (m) { const t = S.tracks.slice(n), v = t.find(x => x.kind === 'voice'); toast(v?.hot ? 'Take saved, but the voice was too loud and distorted.' : v?.quiet ? 'Take saved, but the voice is very quiet.' : 'Take saved.', 'Discard', () => { t.forEach(x => S.remove(x)); drawTracks(); }); } else toast('Nothing was played, so no take was saved.'); drawTracks(); return; }
     msg(''); try { await S.start(true); } catch (e) { if (e.name === 'SoundError') { sync(); return toast('Sound is off, so nothing can be recorded. Press the red bar at the top first.'); } song.sing = false; sync(); toast(micErr(e)); }
   };
   const micErr = () => inClaude ? 'The microphone is blocked here. Paste this page’s link into Safari or Chrome to sing.' : 'The microphone is not available. Allow it in the browser’s site settings, then try again.';
@@ -47,9 +47,10 @@ window.UI = {};
   $('camB').onclick = () => document.body.classList.contains('cam') ? App.camOff() : camOn();
   async function camOn() {
     $('help').hidden = true; msg('Starting the camera…');
-    try { await App.camera(p => msg(p < 1 ? `Loading hand tracking, ${Math.round(p * 100)}%` : 'Starting hand tracking…')); msg('Prop the phone up and show both hands. Pinch and pull to stretch a string. To resize one, point at an end dot, hold for a moment, then move.', 12000); sync(); if (S.ctx?.state !== 'running') S.audio(); return true; }
+    try { await App.camera(p => msg(p < 1 ? `Loading hand tracking, ${Math.round(p * 100)}%` : 'Starting hand tracking…')); msg('Prop the phone up and show both hands. Pinch and pull to stretch a string. To resize one, point at an end dot, hold for a moment, then move.', 12000); sync(); if (S.ctx?.state !== 'running') S.audio(); if (Tutor.due) Tutor.start('cam'); return true; }
     catch (e) { console.warn(e); msg(''); sync(); camHelp(e.name); return false; }
   }
+  const touchHint = () => { if (Tutor.due) Tutor.start('touch'); else msg('Swipe across the strings. Hold two fingers down and spread them to add a string. Drag an end dot to make a string longer or shorter.', 8000); };
   function camHelp(why) {
     const ios = S.IOS, inApp = inClaude || /Instagram|FBAN|FBAV|Line\//.test(navigator.userAgent), blocked = /NotAllowed|Security|NoCameraApi/.test(why);
     const [t, steps] = !blocked ? why === 'NotFoundError' ? ['No camera was found', ['This device has no camera that the browser can use.']] : /NotReadable|Abort/.test(why) ? ['The camera is busy', ['Close other apps that use the camera, such as FaceTime or the Camera app.', 'Then press Try again.']] : ['Hand tracking did not load', ['Check your internet connection.', 'Then press Try again.']]
@@ -58,7 +59,7 @@ window.UI = {};
       : ['The camera is blocked', ['Tap the icon at the left of the address bar, then Permissions, and allow Camera.', 'Reload this page.']];
     $('helpT').textContent = t; $('helpL').replaceChildren(...steps.map(x => Object.assign(document.createElement('li'), {textContent: x}))); $('help').hidden = false; $('helpR').focus();
   }
-  $('helpR').onclick = () => { S.audio(); camOn(); }; $('helpX').onclick = () => { $('help').hidden = true; msg('Swipe across the strings. Hold two fingers down and spread them to add a string. Drag an end dot to make a string longer or shorter.', 8000); };
+  $('helpR').onclick = () => { S.audio(); camOn(); }; $('helpX').onclick = () => { $('help').hidden = true; touchHint(); };
 
   // Sound: a bar that stays until sound is really running
   let tries = 0; $('sndB').onclick = async () => { const ok = ++tries > 1 ? await S.rebuild() : await S.audio(); if (ok) { tries = 0; testSound(); } sync(); };
@@ -131,9 +132,11 @@ window.UI = {};
     $('vroom').value = song.vox.room; $('vecho').value = song.vox.echo; $('vroomO').textContent = cap(song.vox.room); $('vechoO').textContent = cap(song.vox.echo); $('mic').value = song.vox.mic;
     if (!$('syncN').textContent) $('syncN').textContent = 'With headphones on, the mic hears only your voice. Bluetooth headphones play late, so use wired ones or the phone speaker while recording. “Line up my voice” measures this phone’s delay: press it once with the speaker on.';
   }
-  UI.sync = sync; S.onchange = sync;
+  $('tutB').onclick = () => { if (!$('intro').hidden) return; show(); if (S.playing) S.stop(); Tutor.start(document.body.classList.contains('cam') ? 'cam' : 'touch'); };
+  UI.say = msg; UI.tracks = drawTracks; UI.sync = sync; S.onchange = sync;
   let offAt = 0;
   UI.frame = now => {
+    Tutor.frame(now);
     const off = $('intro').hidden && S.ctx?.state !== 'running'; if (!off) offAt = 0; else offAt ||= now; const showS = off && now - offAt > 900; if ($('sndB').hidden === showS) $('sndB').hidden = !showS;
     if (S.playing) { const rel = S.ctx.currentTime - S.t0, b = Math.floor(rel / S.beat() + 1e-6), n = song.beats, from = Math.round(S.recFrom / S.beat()); $('clock').textContent = `${Math.floor(Math.max(0, b) / n) + 1}.${Math.max(0, b) % n + 1}`; $('count').textContent = S.recording && b < from && b >= from - n ? b - from + n + 1 : ''; }
     else { const b = Math.floor(S.pos / S.beat() + 1e-6); $('clock').textContent = `${Math.floor(b / song.beats) + 1}.${b % song.beats + 1}`; if ($('count').textContent) $('count').textContent = ''; }
@@ -157,7 +160,7 @@ window.UI = {};
   new ResizeObserver(poster).observe($('poster'));
   const enter = () => { $('intro').hidden = true; sync(); document.querySelector('#insts [aria-pressed=true]')?.scrollIntoView({inline: 'center', block: 'nearest'}); };
   $('go').onclick = () => { S.audio().catch(() => {}); enter(); camOn(); };
-  $('byhand').onclick = () => { S.audio().catch(() => {}); enter(); msg('Swipe across the strings. Hold two fingers down and spread them to add a string. Drag an end dot to make a string longer or shorter.', 8000); };
+  $('byhand').onclick = () => { S.audio().catch(() => {}); enter(); touchHint(); };
 
   S.load().then(v => { if (v?.strings?.length) App.setStrings(v.strings); else App.layout('scale'); song.sing = false; sync(); if (S.tracks.length) $('introN').textContent = 'Your last song is still here. Video and singing stay on this device.'; });
   sync();
