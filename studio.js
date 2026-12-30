@@ -1,0 +1,191 @@
+/* Studio: song clock, multitrack takes, singing, looping, saving. */
+const Studio = (() => {
+  const S = {ctx: null, M: null, tracks: [], playing: false, recording: false, pos: 0, live: {}, mic: null,
+    song: {bpm: 96, beats: 4, click: true, countIn: true, loop: 0, quant: 0, inst: 'strat', key: 0, scale: 'major', oct: 0, chord: false, sing: false, phones: true, hear: false, vox: {mic: 'u87', room: .3, echo: 0}, knobs: {}, lat: null}};
+  let t0 = 0, timer, cursor = 0, clickN = 0, srcs = [], clicks = [], take = null, clickOut, uid = 1, onchange = () => {}, saveT;
+  const chans = new Map(), beat = () => 60 / S.song.bpm, bar = () => beat() * S.song.beats;
+  const emit = () => onchange();
+
+  function knobs(id) { const I = Synth.byId[id]; return S.song.knobs[id] ||= {tone: I.tone, drive: I.drive, room: I.room, echo: I.echo, sustain: I.sustain, vol: .8}; }
+  const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  // iPhones mute web audio when the silent switch is on, unless a media element is playing. This one plays silence.
+  let quiet; function silence() {
+    if (!IOS) return; if (!quiet) { const n = 4000, b = new Uint8Array(44 + n).fill(128), v = new DataView(b.buffer); [...'RIFF'].forEach((c, i) => b[i] = c.charCodeAt()); v.setUint32(4, 36 + n, true); [...'WAVEfmt '].forEach((c, i) => b[8 + i] = c.charCodeAt()); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); [...'data'].forEach((c, i) => b[36 + i] = c.charCodeAt()); v.setUint32(40, n, true);
+      quiet = document.createElement('audio'); quiet.loop = true; quiet.setAttribute('playsinline', ''); quiet.src = 'data:audio/wav;base64,' + btoa(String.fromCharCode(...b)); }
+    if (quiet.paused) quiet.play().catch(() => {});
+  }
+  // Everything that must happen inside the tap runs before the first await. Safari can leave resume() waiting for ever, so never wait long for it.
+  async function audio() {
+    if (!S.ctx) {
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+      const c = S.ctx = new (window.AudioContext || window.webkitAudioContext)({latencyHint: 'interactive'}); S.M = Synth.master(c);
+      clickOut = c.createGain(); clickOut.connect(c.destination);
+      c.onstatechange = () => { if (c !== S.ctx) return; if (c.state !== 'running' && S.recording) stop(); emit(); };
+    }
+    silence();
+    if (S.ctx.state !== 'running') {
+      const c = S.ctx, n = c.createBufferSource(); n.buffer = c.createBuffer(1, 1, c.sampleRate); n.connect(c.destination); n.start();
+      await Promise.race([Promise.resolve(c.resume()).catch(() => {}), new Promise(r => setTimeout(r, 700))]);
+    }
+    warm(); return S.ctx.state === 'running';
+  }
+  // Last resort when iOS never gives the sound back: throw the audio engine away and start a new one, inside a tap.
+  function rebuild() { if (S.playing) stop(); closeMic(); const c = S.ctx; S.ctx = null; S.M = null; S.live = {}; chans.clear(); try { c?.close(); } catch {} return audio(); }
+  for (const e of ['touchend', 'click', 'keydown']) addEventListener(e, () => { if (S.ctx && S.ctx.state !== 'running') audio(); }, true);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && S.ctx && S.ctx.state !== 'running') audio(); });
+  let warmId = 0;
+  function warm() { // render the notes ahead of time so that the first touch is instant
+    const id = S.song.inst, me = ++warmId, todo = [...new Set(App.allNotes())]; let i = 0;
+    const step = () => { if (me !== warmId || i >= todo.length * 2 || !S.ctx) return; Synth.buffer(S.ctx, id, todo[i >> 1], i & 1); i++; setTimeout(step, 4); }; step();
+  }
+  const withEcho = k => ({...k, echoT: beat() * .75});
+  function liveChan(id) { return S.live[id] ||= Synth.channel(S.ctx, S.M, id, withEcho(knobs(id))); }
+  function applyKnobs() { if (S.ctx) for (const id in S.live) S.live[id].set(withEcho(knobs(id))); for (const t of S.tracks) chans.get(t.id)?.set(tset(t)); save(); }
+  const tset = t => ({...t.set, vol: t.vol, mute: t.mute || (S.tracks.some(x => x.solo) && !t.solo), pan: t.pan, echoT: beat() * (t.kind === 'voice' ? .5 : .75)});
+
+  function sound(chan, ctx, ev, when) { ev.n.forEach((m, i) => Synth.play(ctx, chan, m, ev.v * (ev.n.length > 1 ? .62 : 1), when + i * .014, ev.s + ':' + i, ev.p || 0)); }
+  // A note played on the stage right now
+  function pluck(ev) {
+    if (!S.ctx || S.ctx.state !== 'running') return;
+    const now = S.ctx.currentTime; sound(liveChan(S.song.inst), S.ctx, ev, now);
+    if (S.recording && take) { const t = now - t0; if (t > take.from - .12) take.ev.push({...ev, t: Math.max(take.from, t), i: S.song.inst}); }
+  }
+
+  const loopSec = t => t.loop * bar();
+  const quantise = (t, q) => { if (!q) return t; const g = beat() * 4 / q; return Math.round(t / g) * g; };
+  // Song times (seconds) at which a track sounds between a and b. Notes are stored in beats, so tempo can change.
+  function* events(tr, a, b) {
+    const L = loopSec(tr);
+    for (const e of tr.ev) {
+      let t = quantise(e.b * beat(), tr.q);
+      if (!L) { if (t >= a && t < b) yield [t, e]; continue; }
+      for (let x = t + Math.max(0, Math.ceil((a - t) / L - 1e-9)) * L; x < b; x += L) yield [x, e]; // repeats from where it was first played
+    }
+  }
+  function chanOf(ctx, M, t) { return t.kind === 'voice' ? Synth.vocal(ctx, M, tset(t)) : Synth.channel(ctx, M, t.inst, tset(t)); }
+  function startVoices(ctx, from, base, get) {
+    const out = [];
+    for (const t of S.tracks) if (t.kind === 'voice') {
+      const off = t.at + (t.nudge || 0) / 1000, len = t.audio.length / t.sr, end = off + len; if (end <= from) continue;
+      const b = ctx.createBuffer(1, t.audio.length, t.sr), s = ctx.createBufferSource(); b.copyToChannel(t.audio, 0); s.buffer = b; s.connect(get(t).inp);
+      const skip = Math.max(0, from - off); s.start(base + Math.max(off, from), skip); out.push(s);
+    }
+    return out;
+  }
+  function tick() {
+    const now = S.ctx.currentTime, to = now + .22 - t0;
+    if (to > cursor) {
+      for (const t of S.tracks) if (t.kind !== 'voice') { const c = chans.get(t.id); if (c) for (const [x, e] of events(t, cursor, to)) sound(c, S.ctx, e, t0 + x); }
+      if (S.recording && S.song.loop && take) { // what was just played comes round again, like a loop pedal
+        const L = S.song.loop * bar(); for (const e of take.ev) { const q = quantise(e.t, S.song.quant); for (let x = q + Math.max(1, Math.ceil((cursor - q) / L - 1e-9)) * L; x < to; x += L) sound(liveChan(e.i), S.ctx, e, t0 + x); }
+      }
+      cursor = to;
+    }
+    while (clickN * beat() < to) { if ((S.song.click && S.recording) || clickN < clickFree) clicks.push(Synth.click(S.ctx, t0 + clickN * beat(), ((clickN % S.song.beats) + S.song.beats) % S.song.beats === 0, clickOut)); clickN++; }
+    S.pos = Math.max(0, now - t0);
+    if (!S.recording && S.pos > length() + .6) { stop(); S.pos = 0; emit(); }
+  }
+  let clickFree = 0;
+  function length() { let m = 0; for (const t of S.tracks) m = Math.max(m, t.kind === 'voice' ? t.at + t.audio.length / t.sr : t.end * beat()); return m; }
+
+  async function start(rec) {
+    if (!await audio()) throw Object.assign(Error('sound is off'), {name: 'SoundError'}); if (S.playing) stop();
+    if (rec && S.song.sing && !S.mic) { await openMic(); }
+    let from = rec ? Math.round(S.pos / bar()) * bar() : S.pos; if (!rec && from >= length() - .05) from = 0;
+    for (const t of S.tracks) if (!chans.has(t.id)) chans.set(t.id, chanOf(S.ctx, S.M, t));
+    for (const t of S.tracks) if (t.kind !== 'voice') for (const m of new Set(t.ev.flatMap(e => e.n))) { Synth.buffer(S.ctx, t.inst, m, 0); Synth.buffer(S.ctx, t.inst, m, 1); }
+    const lead = rec && S.song.countIn ? bar() : 0;
+    t0 = S.ctx.currentTime + .15 + lead - from; cursor = from; clickFree = Math.round(from / beat()); clickN = lead ? clickFree - S.song.beats : Math.ceil(from / beat() - .001); if (!lead) clickFree = -1e9;
+    S.pos = from; S.playing = true; S.recording = !!rec;
+    if (rec) take = {from, ev: [], voice: S.song.sing && S.mic ? [] : null};
+    srcs = startVoices(S.ctx, from, t0, t => chans.get(t.id));
+    timer = setInterval(tick, 25); tick(); emit();
+    try { S.wake = await navigator.wakeLock?.request('screen'); } catch {}
+  }
+  function stop() {
+    if (!S.playing) return; clearInterval(timer); const end = S.ctx.currentTime - t0;
+    srcs.forEach(s => { try { s.stop(); } catch {} }); clicks.forEach(o => { try { o.stop(); } catch {} }); srcs = []; clicks = [];
+    for (const c of chans.values()) if (c.voices) Synth.hush(S.ctx, c);
+    const tk = take, rec = S.recording; take = null; S.playing = S.recording = false; S.pos = Math.max(0, end);
+    if (rec && tk && end > tk.from) { if (finish(tk, end)) S.pos = tk.from; else S.pos = tk.from; }
+    try { S.wake?.release(); } catch {} emit();
+  }
+  function finish(tk, end) {
+    let made = 0; const B = beat();
+    for (const id of new Set(tk.ev.map(e => e.i))) {
+      const ev = tk.ev.filter(e => e.i === id).map(e => ({b: e.t / B, n: e.n, v: e.v, s: e.s, p: e.p}));
+      const k = knobs(id); S.tracks.push({id: 't' + Date.now() + uid++, kind: 'inst', inst: id, name: Synth.byId[id].name, ev, loop: S.song.loop, start: tk.from / B, end: Math.max(1, Math.ceil(Math.max(end / bar() - .3, tk.ev.at(-1).t / bar() + .01))) * S.song.beats, q: S.song.quant, set: {...k}, vol: k.vol, pan: 0}); made++;
+    }
+    if (tk.voice?.length) {
+      const sr = S.ctx.sampleRate, n = tk.voice.reduce((a, c) => a + c.d.length, 0), all = new Float32Array(n); let o = 0; for (const c of tk.voice) { all.set(c.d, o); o += c.d.length; }
+      let at = tk.voice[0].t - t0 - latency(), cut = Math.max(0, Math.round((tk.from - at) * sr)); // drop the count-in
+      if (cut < n) { let audio = all.slice(cut); at = Math.max(at, at + cut / sr); let pk = 0; for (const v of audio) pk = Math.max(pk, Math.abs(v)); const g = pk > .004 ? Math.min(12, .6 / pk) : 1; if (g !== 1) for (let i = 0; i < audio.length; i++) audio[i] *= g;
+        const f = Math.min(audio.length, Math.floor(sr * .008)); for (let i = 0; i < f; i++) { audio[i] *= i / f; audio[audio.length - 1 - i] *= i / f; }
+        S.tracks.push({id: 't' + Date.now() + uid++, kind: 'voice', name: 'Vocal', audio, sr, at, nudge: 0, set: {...S.song.vox}, vol: .8, pan: 0, hot: pk > .985, quiet: pk < .01}); made++; }
+    }
+    if (made) save(); return made;
+  }
+
+  // Microphone
+  async function openMic() {
+    await audio(); closeMic();
+    const raw = S.song.phones; try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch {}
+    const st = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: !raw, noiseSuppression: false, autoGainControl: false, channelCount: 1}});
+    const src = S.ctx.createMediaStreamSource(st), mon = S.ctx.createGain(); mon.gain.value = 0;
+    if (!S.ctx.tapReady) { await S.ctx.audioWorklet.addModule('recorder-worklet.js'); S.ctx.tapReady = true; }
+    const tap = new AudioWorkletNode(S.ctx, 'tap', {numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit'}), sink = S.ctx.createGain(); sink.gain.value = 0;
+    src.connect(tap).connect(sink).connect(S.ctx.destination);
+    const mc = Synth.vocal(S.ctx, S.M, {...S.song.vox, vol: .8, mute: false}); src.connect(mon).connect(mc.inp);
+    S.mic = {st, src, tap, mon, mc, level: 0, lat: st.getAudioTracks()[0].getSettings?.().latency || 0, tapFn: null};
+    tap.port.onmessage = ({data}) => { if (!S.mic) return; let p = 0; for (const v of data.d) p = Math.max(p, Math.abs(v)); S.mic.level = Math.max(p, S.mic.level * .8); S.mic.tapFn?.(data); if (S.recording && take?.voice) take.voice.push(data); };
+    monitor(); emit();
+  }
+  function closeMic() { if (!S.mic) return; S.mic.st.getTracks().forEach(t => t.stop()); S.mic.src.disconnect(); S.mic.tap.disconnect(); S.mic.mc.close(); S.mic = null; try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {} emit(); }
+  function monitor() { if (S.mic) { S.mic.mon.gain.value = S.song.hear && S.song.phones ? 1 : 0; S.mic.mc.set({...S.song.vox, vol: .8}); } }
+  function latency() { return S.song.lat != null ? S.song.lat / 1000 : (S.ctx.outputLatency || .02) + (S.ctx.baseLatency || 0) + (S.mic?.lat || .012); }
+  // Plays six clicks through the speaker and times how late the microphone hears them.
+  async function calibrate() {
+    const had = !!S.mic, ph = S.song.phones; S.song.phones = true; await openMic(); const got = []; S.mic.tapFn = c => got.push(c);
+    const c = S.ctx, sr = c.sampleRate, st = c.currentTime + .4, at = [0, .43, .81, 1.27, 1.66, 2.1];
+    at.forEach(t => { const b = c.createBuffer(1, 480, sr), d = b.getChannelData(0), s = c.createBufferSource(); for (let i = 0; i < 480; i++) d[i] = .9 * Math.sin(2 * Math.PI * 2200 * i / sr) * Math.exp(-i / 90); s.buffer = b; s.connect(c.destination); s.start(st + t); });
+    await new Promise(r => setTimeout(r, 3300)); S.song.phones = ph; const first = got[0]?.t; if (had) await openMic(); else closeMic();
+    if (!got.length) return null;
+    const all = new Float32Array(got.length * 2048); got.forEach((g, i) => all.set(g.d, i * 2048));
+    const env = new Float32Array(all.length); let co = 0, si = 0; for (let i = 0; i < all.length; i++) { const w = 2 * Math.PI * 2200 * i / sr; co += (all[i] * Math.cos(w) - co) * .02; si += (all[i] * Math.sin(w) - si) * .02; env[i] = Math.hypot(co, si); }
+    const score = l => at.reduce((a, t) => a + Math.log(1e-6 + (env[Math.round((st + t + l - first) * sr)] || 0)), 0) / at.length;
+    let best = -99, bl = 0, sum = 0, n = 0; for (let l = 0; l < .4; l += .0005) { const v = score(l); sum += v; n++; if (v > best) { best = v; bl = l; } }
+    if (best - sum / n < 1.5) return null; S.song.lat = Math.round(Math.max(0, bl - .0015) * 1000); save(); return S.song.lat;
+  }
+
+  // Export
+  async function bounce(only, on, sr = 48000) {
+    const len = length() + 2.2, off = new OfflineAudioContext(2, Math.ceil(len * sr), sr), M = Synth.master(off), tr = only ? [only] : S.tracks, cs = new Map();
+    for (const t of tr) { const c = chanOf(off, M, t); if (only) c.set({...tset(t), mute: false}); cs.set(t.id, c); }
+    // Notes are handed over a few seconds at a time, so a long song mixes quickly
+    const todo = tr.flatMap(t => t.kind === 'voice' ? [] : [...events(t, 0, length() + .001)].map(([x, e]) => [x, e, cs.get(t.id)])).sort((a, b) => a[0] - b[0]); let i = 0;
+    const feed = to => { while (i < todo.length && todo[i][0] < to) { const [x, e, c] = todo[i++]; sound(c, off, e, x + .02); } }, step = off.suspend ? 3 : 1e9;
+    feed(step + .2); for (let t = step; t < len; t += step) off.suspend(t).then(() => { on?.(t / len); feed(t + step + .2); off.resume(); });
+    const keep = S.tracks; S.tracks = tr; startVoices(off, 0, .02, t => cs.get(t.id)); S.tracks = keep;
+    const b = await off.startRendering(); let pk = 0; const L = b.getChannelData(0), R = b.getChannelData(1); for (let i = 0; i < L.length; i++) pk = Math.max(pk, Math.abs(L[i]), Math.abs(R[i]));
+    return {L, R, sr, pk};
+  }
+  function wav({L, R, sr, pk}, norm) {
+    const g = norm && pk ? .891 / pk : Math.min(1, .99 / (pk || 1)), n = L.length, b = new ArrayBuffer(44 + n * 6), v = new DataView(b), s = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt()));
+    s(0, 'RIFF'); v.setUint32(4, 36 + n * 6, true); s(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 2, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 6, true); v.setUint16(32, 6, true); v.setUint16(34, 24, true); s(36, 'data'); v.setUint32(40, n * 6, true);
+    let o = 44; for (let i = 0; i < n; i++) for (const x of [L[i], R[i]]) { const q = Math.round(Math.max(-1, Math.min(1, x * g)) * 8388607); v.setUint8(o++, q); v.setUint8(o++, q >> 8); v.setUint8(o++, q >> 16); }
+    return new Blob([b], {type: 'audio/wav'});
+  }
+
+  // The song is kept in this browser, so that a reload or a phone call does not lose it.
+  const db = () => new Promise((r, j) => { const q = indexedDB.open('air-strings', 1); q.onupgradeneeded = () => q.result.createObjectStore('s'); q.onsuccess = () => r(q.result); q.onerror = () => j(q.error); });
+  function save() { clearTimeout(saveT); saveT = setTimeout(async () => { try { const d = await db(); d.transaction('s', 'readwrite').objectStore('s').put({song: S.song, tracks: S.tracks, strings: App.strings()}, 'song'); } catch {} }, 400); }
+  async function load() { try { const d = await db(); return await new Promise(r => { const q = d.transaction('s').objectStore('s').get('song'); q.onsuccess = () => { const v = q.result; if (v) { Object.assign(S.song, v.song); S.tracks = v.tracks || []; } r(v); }; q.onerror = () => r(); }); } catch {} }
+  function refresh(t) { chans.get(t.id)?.set(tset(t)); S.tracks.forEach(x => x !== t && chans.get(x.id)?.set(tset(x))); save(); }
+  function remove(t) { const i = S.tracks.indexOf(t); S.tracks.splice(i, 1); chans.get(t.id)?.close(); chans.delete(t.id); save(); return i; }
+  function restore(t, i) { S.tracks.splice(i, 0, t); if (S.playing) { chans.set(t.id, chanOf(S.ctx, S.M, t)); } save(); }
+  function retune(t) { chans.get(t.id)?.close(); chans.delete(t.id); save(); }
+  function seek(p) { const was = S.playing && !S.recording; if (S.recording) return; if (was) stop(); S.pos = Math.max(0, p); if (was) start(false); emit(); }
+  Object.assign(S, {audio, rebuild, IOS, knobs, applyKnobs, pluck, start, stop, seek, length, beat, bar, openMic, closeMic, monitor, calibrate, latency, bounce, wav, save, load, refresh, remove, restore, retune, warm, events, liveChan});
+  Object.defineProperties(S, {onchange: {set(f) { onchange = f; }}, t0: {get: () => t0}, recFrom: {get: () => take ? take.from : 0}});
+  return S;
+})();

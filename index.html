@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Air Strings</title>
+<meta name="claude:search" content="A hand-tracking musical instrument and small recording studio for a phone. The player stretches glowing strings between pinched fingers in front of the camera and flicks them to play, or plays by touch, with sounds modelled on famous guitars, violins, pianos and synths. It records layered takes and singing and exports the song. Red poster start screen and dark stage. Also known as air guitar, air harp, looper or multitrack recorder.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#17090c">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@400..800&display=swap">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main id="view">
+  <video id="cam" playsinline muted></video>
+  <canvas id="stage" aria-label="Stage. Swipe across a string to play it, or press 1 to 9."></canvas>
+  <div id="tools">
+    <select id="layout" aria-label="String set"><option value="">String sets</option><option value="scale">Scale, 8 strings</option><option value="pop">Pop chords (1 5 6 4)</option><option value="fifties">Fifties chords (1 6 4 5)</option><option value="minor">Ballad chords (6 4 1 5)</option><option value="empty">Empty stage</option></select>
+    <button id="camB" aria-pressed="false">Camera</button>
+    <button id="undoB">Undo</button>
+    <button id="clearB">Clear</button>
+  </div>
+  <button id="sndB" hidden>Sound is off. Tap here to turn it on.</button>
+  <div id="count" aria-live="assertive"></div>
+  <div id="msg" role="status"></div>
+</main>
+<div id="dock">
+  <div id="insts" role="group" aria-label="Instrument"></div>
+  <div id="bar">
+    <button id="playB" aria-label="Play song"></button>
+    <span id="clock">1.1</span>
+    <button id="rec" aria-pressed="false"><i></i><span>Record</span></button>
+    <button id="sing" aria-pressed="false" aria-label="Sing: record your voice"><svg viewBox="0 0 20 20"><path d="M10 1a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3zM4 9a6 6 0 0 0 5 5.9V17H6v2h8v-2h-3v-2.1A6 6 0 0 0 16 9h-2a4 4 0 0 1-8 0z"/></svg><span>Sing</span><i id="lvl"></i></button>
+    <button id="soundB">Sound</button>
+    <button id="studioB" aria-label="Studio: tracks and export"><svg viewBox="0 0 20 20"><path d="M2 4h11v3H2zM6 8.5h12v3H6zM2 13h9v3H2z"/></svg><span>Studio</span></button>
+  </div>
+</div>
+
+<section class="sheet" id="sound" hidden aria-label="Sound">
+  <header><h2 id="soundT">Sound</h2><button data-close>Done</button></header>
+  <div class="grid" id="knobs"></div>
+  <p class="row" style="margin-top:12px"><button id="testB">Test sound</button><button id="resetB">Reset this instrument</button></p>
+  <p class="note" id="testN" role="status"></p>
+  <h3>Notes</h3>
+  <div class="grid">
+    <label>Key<select id="key"></select></label>
+    <label>Scale<select id="scale"></select></label>
+    <label>Octave<select id="oct"><option value="-1">Lower</option><option value="0">Normal</option><option value="1">Higher</option></select></label>
+    <label>New strings play<select id="chord"><option value="0">Single notes</option><option value="1">Chords</option></select></label>
+  </div>
+  <p class="note">Longer strings are lower. Every string snaps to the key, so changing key or scale retunes the whole stage.</p>
+</section>
+
+<section class="sheet" id="studio" hidden aria-label="Studio">
+  <header><h2>Studio</h2><button data-close>Done</button></header>
+  <div id="tracks"></div>
+  <p class="row" style="margin-top:12px"><button class="pri" id="bounceB">Finish song</button><button id="stemsB">Save separate tracks</button><button id="newB">New song</button></p>
+  <div id="out" hidden></div>
+  <h3>Time</h3>
+  <div class="grid">
+    <label>Tempo, beats per minute<input type="number" id="bpm" min="40" max="220" inputmode="numeric"></label>
+    <label>Beats in a bar<select id="beats"><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
+    <label>Loop while recording<select id="loop"><option value="0">Off, play straight through</option><option value="1">1 bar</option><option value="2">2 bars</option><option value="4">4 bars</option><option value="8">8 bars</option></select></label>
+    <label>Tighten timing of new takes<select id="quant"><option value="0">Off, as played</option><option value="4">To the beat</option><option value="8">To eighth notes</option><option value="12">To triplets</option><option value="16">To sixteenth notes</option></select></label>
+  </div>
+  <p class="row" style="margin-top:12px"><button id="tap">Tap tempo</button><button id="clickB">Click</button><button id="countB">Count-in</button></p>
+  <h3>Singing</h3>
+  <div class="grid">
+    <label>Microphone sound<select id="mic"></select></label>
+    <label>Room <output id="vroomO"></output><input type="range" id="vroom" min="0" max="1" step=".01"></label>
+    <label>Echo <output id="vechoO"></output><input type="range" id="vecho" min="0" max="1" step=".01"></label>
+  </div>
+  <p class="row" style="margin-top:12px"><button id="phones">Headphones on</button><button id="hear">Hear myself</button><button id="sync">Line up my voice</button></p>
+  <p class="note" id="syncN"></p>
+</section>
+
+<section id="intro">
+  <canvas id="poster" aria-hidden="true"></canvas>
+  <div class="txt">
+    <h1>Air Strings</h1>
+    <p>Pinch both hands and pull to stretch a string. Let go, then flick your fingers through it to play.</p>
+    <div class="row"><button id="go">Play with the camera</button><button id="byhand">Play by touch</button></div>
+    <div id="load" hidden><i></i></div>
+    <p class="fine" id="introN">Video and singing stay on this device. Nothing is uploaded.</p>
+    <p class="fine">Sounds are synthesised impressions of the instruments and microphones named, not recordings. Air Strings is not connected with their makers.</p>
+  </div>
+</section>
+<section id="help" role="dialog" aria-labelledby="helpT" hidden><div><h2 id="helpT"></h2><ol id="helpL"></ol><div class="row"><button class="pri" id="helpR">Try again</button><button id="helpX">Play by touch</button></div></div></section>
+<div id="toast" hidden role="status"><span></span><button></button></div>
+<script src="synth.js"></script><script src="studio.js"></script><script src="app.js"></script><script src="ui.js"></script>
+</body>
+</html>
