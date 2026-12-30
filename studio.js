@@ -132,7 +132,7 @@ const Studio = (() => {
     const raw = S.song.phones; try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch {}
     const st = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: !raw, noiseSuppression: false, autoGainControl: false, channelCount: 1}});
     const src = S.ctx.createMediaStreamSource(st), mon = S.ctx.createGain(); mon.gain.value = 0;
-    if (!S.ctx.tapReady) { await S.ctx.audioWorklet.addModule('recorder-worklet.js?v=6'); S.ctx.tapReady = true; }
+    if (!S.ctx.tapReady) { await S.ctx.audioWorklet.addModule('recorder-worklet.js?v=7'); S.ctx.tapReady = true; }
     const tap = new AudioWorkletNode(S.ctx, 'tap', {numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit'}), sink = S.ctx.createGain(); sink.gain.value = 0;
     src.connect(tap).connect(sink).connect(S.ctx.destination);
     const mc = Synth.vocal(S.ctx, S.M, {...S.song.vox, vol: .8, mute: false}); src.connect(mon).connect(mc.inp);

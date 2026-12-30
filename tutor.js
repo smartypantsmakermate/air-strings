@@ -16,7 +16,7 @@ const Tutor = (() => {
     drag: {t: 'Change its length', d: 'Drag the dot at the end of a string, then let go.', on: 'resized', ok: 'Shorter is higher, longer is lower.', tip: 'Start right on the round dot at either end.', art: 'drag', strings: 1},
     inst: {t: 'Change instrument', d: 'Slide the instrument row and tap a new one. Then play a string to hear it.', on: 'pluck', gate: () => S.song.inst !== step().was, ok: 'There are 13 to try.', spot: 'insts', strings: 1},
     record: {t: 'Record yourself', d: 'Tap Record and wait for the count of four. Play something, then tap Stop.', on: 'take', ok: 'Here is what you played.', spot: 'rec', tip: 'Nothing is saved until you play at least one note after the count.', strings: 1},
-    end: {t: 'You are ready to play', d: 'Tap the microphone to sing on your next take. Open Studio to mix your takes and save the song. Tap ? to see this again.', spot: 'sing', last: true}
+    end: {t: 'You are ready to play', d: 'Tap Songs to learn a famous tune. Tap the microphone to sing, and open Studio to save your music. Tap ? to see this again.', spot: 'songsB', last: true}
   };
   const PATH = {cam: ['hands', 'stretch', 'flick', 'point', 'inst', 'record', 'end'], touch: ['swipe', mouse ? 'sets' : 'two', 'drag', 'inst', 'record', 'end']};
   const step = () => steps[n];

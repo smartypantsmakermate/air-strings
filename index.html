@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <title>Air Strings</title>
-<meta name="claude:search" content="A hand-tracking musical instrument and small recording studio for a phone. The player stretches glowing strings between pinched fingers in front of the camera and flicks them to play, or plays by touch, with sounds modelled on famous guitars, violins, pianos and synths. A step-by-step tutorial teaches each gesture. It records layered takes and singing and exports the song. Red poster start screen and dark stage. Also known as air guitar, air harp, looper or multitrack recorder.">
+<meta name="claude:search" content="A hand-tracking musical instrument and small recording studio for a phone. The player stretches glowing strings between pinched fingers in front of the camera and flicks them to play, or plays by touch, with sounds modelled on famous guitars, violins, pianos and synths. A tutorial teaches each gesture, and a game mode teaches famous tunes note by note, with scores and stars. It records layered takes and singing and exports the song. Red poster start screen and dark stage. Also known as air guitar, air harp, looper or multitrack recorder.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="build" content="6">
+<meta name="build" content="7">
 <meta name="theme-color" content="#17090c">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@400..800&display=swap">
-<link rel="stylesheet" href="app.css?v=6">
+<link rel="stylesheet" href="app.css?v=7">
 </head>
 <body>
 <main id="view">
@@ -18,13 +18,20 @@
   <canvas id="stage" aria-label="Stage. Swipe across a string to play it, or press 1 to 9."></canvas>
   <div id="tools">
     <select id="layout" aria-label="String set"><option value="">String sets</option><option value="scale">Scale, 8 strings</option><option value="pop">Pop chords (1 5 6 4)</option><option value="fifties">Fifties chords (1 6 4 5)</option><option value="minor">Ballad chords (6 4 1 5)</option><option value="empty">Empty stage</option></select>
-    <button id="camB" aria-pressed="false">Camera</button>
-    <button id="undoB">Undo</button>
-    <button id="clearB">Clear</button>
+    <button id="songsB">Songs</button>
+    <button id="camB" aria-pressed="false" aria-label="Camera"><svg viewBox="0 0 20 20"><path d="M2 5h11a1 1 0 0 1 1 1v2.5l4-2.5v8l-4-2.5V14a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/></svg></button>
+    <button id="undoB" aria-label="Undo"><svg viewBox="0 0 20 20"><path d="M8 3v4h4a5 5 0 0 1 0 10H5v-2.2h7a2.8 2.8 0 0 0 0-5.6H8v4L1.5 8z"/></svg></button>
+    <button id="clearB" aria-label="Clear all strings"><svg viewBox="0 0 20 20"><path d="M7 2h6l1 2h4v2H2V4h4zM4 7h12l-1 11H5zm3 2v7h1.6V9zm4.4 0v7H13V9z"/></svg></button>
     <button id="tutB" aria-label="Show the tutorial">?</button>
   </div>
   <div id="under">
     <button id="sndB" hidden>Sound is off. Tap here to turn it on.</button>
+    <section id="game" aria-label="Song lesson" hidden>
+      <header><b id="gT"></b><button id="gX">Exit</button></header>
+      <div id="gLine"><i id="gBar"></i></div>
+      <p id="gW" aria-live="off"></p><p id="gD" role="status"></p>
+      <div class="row" id="gB"></div>
+    </section>
     <section id="tut" aria-label="Tutorial" hidden>
       <div id="tutLine"><i id="tutBar"></i></div>
       <div class="body"><div><small id="tutN"></small><h2 id="tutT"></h2></div><canvas id="tutArt" aria-hidden="true"></canvas><p id="tutD" role="status"></p></div>
@@ -59,6 +66,12 @@
     <label>New strings play<select id="chord"><option value="0">Single notes</option><option value="1">Chords</option></select></label>
   </div>
   <p class="note">Longer strings are lower. Every string snaps to the key, so changing key or scale retunes the whole stage.</p>
+</section>
+
+<section class="sheet" id="songs" hidden aria-label="Songs">
+  <header><h2>Learn a famous song</h2><button data-close>Done</button></header>
+  <div class="row" id="how" role="group" aria-label="Speed for playing along"></div>
+  <div id="songL"></div>
 </section>
 
 <section class="sheet" id="studio" hidden aria-label="Studio">
@@ -97,6 +110,6 @@
 </section>
 <section id="help" role="dialog" aria-labelledby="helpT" hidden><div><h2 id="helpT"></h2><ol id="helpL"></ol><p id="helpE"></p><div class="row"><button class="pri" id="helpR">Try again</button><button id="helpX">Play by touch</button></div></div></section>
 <div id="toast" hidden role="status"><span></span><button></button></div>
-<script src="synth.js?v=6"></script><script src="studio.js?v=6"></script><script src="app.js?v=6"></script><script src="tutor.js?v=6"></script><script src="ui.js?v=6"></script>
+<script src="synth.js?v=7"></script><script src="studio.js?v=7"></script><script src="app.js?v=7"></script><script src="songs.js?v=7"></script><script src="tutor.js?v=7"></script><script src="game.js?v=7"></script><script src="ui.js?v=7"></script>
 </body>
 </html>

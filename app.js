@@ -4,6 +4,7 @@ const App = (() => {
   const SCALES = {major: ['Major', [0,2,4,5,7,9,11]], minor: ['Minor', [0,2,3,5,7,8,10]], pentmaj: ['Major pentatonic', [0,2,4,7,9], 'major'], pentmin: ['Minor pentatonic', [0,3,5,7,10], 'minor'], blues: ['Blues', [0,3,5,6,7,10], 'minor'], dorian: ['Dorian', [0,2,3,5,7,9,10]], mixo: ['Mixolydian', [0,2,4,5,7,9,10]], harm: ['Harmonic minor', [0,2,3,5,7,8,11]], chrom: ['Chromatic', [0,1,2,3,4,5,6,7,8,9,10,11], 'major']};
   const NOTES = ['C','C♯','D','E♭','E','F','F♯','G','A♭','A','B♭','B'];
   const tell = (t, d) => globalThis.UI?.event?.(t, d);
+  let lock = false; // true while a song lesson owns the strings: they can be played but not moved
   let keep = null; // the player's own strings while the tutorial borrows the stage
   let W = 1, H = 1, strs = [], sid = 1, parts = [], hist = [];
 
@@ -11,6 +12,7 @@ const App = (() => {
   const sc = () => SCALES[song.scale], root = () => Synth.byId[song.inst].base + song.key + 12 * song.oct;
   const at = (sca, d) => sca[((d % sca.length) + sca.length) % sca.length] + 12 * Math.floor(d / sca.length);
   function notes(s) {
+    if (s.m != null) return [s.m];
     const semi = at(sc()[1], s.d), r = root(); if (!s.ch) return [r + semi];
     const par = SCALES[sc()[2]]?.[1] || sc()[1], pc = ((semi % 12) + 12) % 12, oc = Math.floor(semi / 12), i = par.indexOf(pc);
     if (i < 0) return [r + semi, r + semi + 7, r + semi + 12];
@@ -39,6 +41,7 @@ const App = (() => {
   function clear() { if (strs.length) { snap(); strs = []; Studio.save(); } }
 
   function pluck(s, v, u) {
+    if (lock && globalThis.UI?.gate?.(s) === false) return; // in a song lesson, stray strings can stay silent
     v = Math.min(1, Math.max(.12, v)); s.a = Math.max(s.a, .35 + v * .65); s.u = u; s.h = performance.now();
     const mx = s.x1 + (s.x2 - s.x1) * u, my = s.y1 + (s.y2 - s.y1) * u;
     Studio.pluck({s: s.id, n: notes(s), v, p: (mx - .5) * .7});
@@ -74,7 +77,7 @@ const App = (() => {
       const cx = p[9].x, cy = p[9].y; let h = null, bd = R * .55; for (const q of pool) { const d = Math.hypot(q.cx - cx, q.cy - cy); if (d < bd) { bd = d; h = q; } }
       if (h) pool.splice(pool.indexOf(h), 1); else { h = {seen: now, prev: null, pinch: false, last: {}}; hands.push(h); }
       const palm = Math.max(Math.hypot(p[5].x - p[17].x, p[5].y - p[17].y), Math.hypot(p[0].x - p[9].x, p[0].y - p[9].y) * .62, 8), gap = Math.hypot(p[4].x - p[8].x, p[4].y - p[8].y) / palm;
-      const was = h.pinch; h.pinch = was ? gap < .52 : gap < .36; h.gap = gap;
+      const was = h.pinch; h.pinch = !lock && (was ? gap < .52 : gap < .36); h.gap = gap;
       const mx = (p[4].x + p[8].x) / 2, my = (p[4].y + p[8].y) / 2, k = h.pinch && was ? .55 : 1; h.px = h.px == null ? mx : h.px + (mx - h.px) * k; h.py = h.py == null ? my : h.py + (my - h.py) * k;
       if (h.pinch && !was) { h.px = mx; h.py = my; const n = near(mx, my, R * .085); const o = hands.find(q => q !== h && q.pinch && q.seen >= now - 100), close = o && Math.hypot(o.px - mx, o.py - my) < R * .45;
         // Two hands pinching close together always start a new string, even beside an old one
@@ -84,10 +87,10 @@ const App = (() => {
       const dt = Math.max(8, now - h.seen) / 1000, prev = h.prev;
       if (h.grab) moveEnd(h.grab, h.px, h.py); else if (h.pull) { h.pull.x = h.px; h.pull.y = h.py; }
       else if (h.pinch) { if (h.point?.on) letGo(h); h.point = null; }
-      else if (pointAt(h, p, now)) { /* resizing: this hand does not play */ }
-      else if (gap > .5 && prev && dt < .2) for (const f of [8, 12, 16, 20, 4]) {
-        const a = prev[f], b = p[f], sp = Math.hypot(b.x - a.x, b.y - a.y) / dt / R; if (sp < .75) continue;
-        for (const s of strs) { if (held(s) || now - (h.last[s.id] || 0) < 130) continue; const u = cross(a.x, a.y, b.x, b.y, s); if (u >= 0) { h.last[s.id] = now; pluck(s, .2 + (sp - .75) / 5.5, u); } }
+      else if (!lock && pointAt(h, p, now)) { /* resizing: this hand does not play */ }
+      else if ((lock || gap > .5) && prev && dt < .2) for (const f of [8, 12, 16, 20, 4]) {
+        const a = prev[f], b = p[f], sp = Math.hypot(b.x - a.x, b.y - a.y) / dt / R; if (sp < (lock ? .6 : .75)) continue;
+        for (const s of strs) { if (held(s) || now - (h.last[s.id] || 0) < 130) continue; const u = cross(a.x, a.y, b.x, b.y, s); if (u >= 0) { h.last[s.id] = now; pluck(s, (lock ? .35 : .2) + (sp - .75) / 5.5, u); } }
       }
       h.prev = p; h.cx = cx; h.cy = cy; h.seen = now; h.pts = p;
     }
@@ -130,10 +133,10 @@ const App = (() => {
   // Touch and mouse: one finger plays, two fingers stretch a string, a string's end can be dragged.
   const touch = new Map(), pt = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   cv.addEventListener('pointerdown', async e => {
-    try { cv.setPointerCapture(e.pointerId); } catch {} const [x, y] = pt(e), n = near(x, y, 30), t = {x, y, sx: x, sy: y, t: e.timeStamp, last: {}, moved: 0}; touch.set(e.pointerId, t);
+    try { cv.setPointerCapture(e.pointerId); } catch {} const [x, y] = pt(e), q0 = near(x, y, 30), n = lock ? {b: q0.b || (q0.e && {s: q0.e.s, u: .1})} : q0, t = {x, y, sx: x, sy: y, t: e.timeStamp, last: {}, moved: 0}; touch.set(e.pointerId, t);
     if (Studio.ctx?.state !== 'running') Studio.audio();
     if (n.e && !held(n.e.s)) { snap(); t.grab = n.e; t.tap = n.e.s; } else if (n.b) { pluck(n.b.s, .6, n.b.u); t.last[n.b.s.id] = e.timeStamp; t.hit = 1; } else t.free = true;
-    const fr = [...touch.values()].filter(q => q.free && !q.moved); if (fr.length === 2 && e.pointerType === 'touch') stretch(fr[0], fr[1], fr[0].x, fr[0].y, fr[1].x, fr[1].y);
+    const fr = [...touch.values()].filter(q => q.free && !q.moved); if (!lock && fr.length === 2 && e.pointerType === 'touch') stretch(fr[0], fr[1], fr[0].x, fr[0].y, fr[1].x, fr[1].y);
   });
   cv.addEventListener('pointermove', e => {
     const t = touch.get(e.pointerId); if (!t) return;
@@ -163,6 +166,7 @@ const App = (() => {
       for (const h of hands) if (h.point?.s === s) { const q = h.point, x = s['x' + q.k] * W, y = s['y' + q.k] * H, f = q.on ? 1 : Math.min(1, (now - q.t0) / HOLD); g.strokeStyle = '#fff'; g.lineWidth = 4; g.beginPath(); g.arc(x, y, 18, -Math.PI / 2, -Math.PI / 2 + f * 2 * Math.PI); g.stroke(); if (q.on) { g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, 12, 0, 7); g.fill(); } }
       const t = name(s), mx = (x1 + x2) / 2, my = (y1 + y2) / 2; g.font = '700 15px Gabarito, system-ui, sans-serif'; const tw = g.measureText(t).width + 16; g.fillStyle = '#17090c'; g.beginPath(); g.roundRect(mx - tw / 2, my - 12, tw, 24, 12); g.fill(); g.fillStyle = s.a > .3 ? '#fff' : col; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, mx, my + 1);
     }
+    globalThis.UI?.paint?.(g, now);
     for (const h of hands) if (h.pts) drawHand(g, h.pts, h.pinch);
     g.fillStyle = col; parts = parts.filter(p => (p.t -= dt * 1.8) > 0); for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 300 * dt; g.globalAlpha = p.t; g.fillRect(p.x, p.y, 3, 3); } g.globalAlpha = 1;
     requestAnimationFrame(frame); globalThis.UI?.frame?.(now);
@@ -209,6 +213,6 @@ const App = (() => {
   }
   const plain = () => strs.map(({x1, y1, x2, y2, d, ch, id}) => ({x1, y1, x2, y2, d, ch, id}));
   const api = {SCALES, NOTES, layout, undo, clear, pluck, allNotes, track, camera, camOff, stats, drawHand, pointing, name, notes, get W() { return W; }, get H() { return H; }, get list() { return strs; }, get handsNow() { return hands; },
-strings: () => keep || plain(), borrow() { keep ||= plain(); hist = []; }, giveBack() { if (!keep) return; const k = keep; keep = null; hist = []; api.setStrings(k); Studio.save(); }, setStrings(a) { strs = a.map(s => ({a: 0, u: .5, h: 0, hot: {}, ...s})); }};
+strings: () => keep || plain(), get lock() { return lock; }, set lock(v) { if (v) { hands.forEach(release); touch.clear(); } lock = v; }, borrow() { keep ||= plain(); hist = []; }, giveBack() { if (!keep) return; const k = keep; keep = null; hist = []; api.setStrings(k); Studio.save(); }, setStrings(a) { strs = a.map(s => ({a: 0, u: .5, h: 0, hot: {}, ...s})); }};
   return api;
 })();

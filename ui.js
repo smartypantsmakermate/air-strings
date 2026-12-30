@@ -1,7 +1,7 @@
 /* Controls: dock, sheets, tracks, export, start screen. */
 window.UI ||= {};
 // A browser can hold an older index.html than these scripts. If so, fetch the matching page once.
-const BUILD = '6';
+const BUILD = '7';
 if (document.querySelector('meta[name=build]')?.content !== BUILD) { let again; try { again = sessionStorage.getItem('build') === BUILD; sessionStorage.setItem('build', BUILD); } catch { again = true; } if (!again) location.replace(location.pathname + '?b=' + BUILD); }
 {
   const $ = i => document.getElementById(i), S = Studio, song = S.song, cap = s => Math.round(s * 100) + '%';
@@ -52,7 +52,7 @@ if (document.querySelector('meta[name=build]')?.content !== BUILD) { let again; 
     $('help').hidden = true; msg('Starting the camera…');
     try { await App.camera(p => msg(p < 1 ? `Loading hand tracking, ${Math.round(p * 100)}%` : 'Starting hand tracking…')); msg('Prop the phone up and show both hands. Pinch and pull to stretch a string. To resize one, point at an end dot, hold for a moment, then move.', 12000); sync(); if (S.ctx?.state !== 'running') S.audio(); }
     catch (e) { console.warn(e); msg(''); sync(); camHelp(e.name, e); return false; }
-    if (Tutor.due) Tutor.start('cam'); return true;
+    if (Game.active) msg('Flick your fingers through the lit string.', 5000); else if (Tutor.due) Tutor.start('cam'); return true;
   }
   const touchHint = () => { if (Tutor.due) Tutor.start('touch'); else msg('Swipe across the strings. Hold two fingers down and spread them to add a string. Drag an end dot to make a string longer or shorter.', 8000); };
   function camHelp(why, err) {
@@ -71,7 +71,7 @@ if (document.querySelector('meta[name=build]')?.content !== BUILD) { let again; 
   $('testB').onclick = async () => { const ok = await S.audio(); if (ok) testSound(); $('testN').textContent = ok ? 'Four notes are playing now. If you hear nothing, turn the volume up while they play, check the silent switch, and check that sound is not going to Bluetooth headphones.' : 'The phone is holding the sound back. Close any call or other audio app, then press the red bar at the top.'; sync(); };
 
   // Sheets
-  const sheets = ['sound', 'studio'], show = id => { sheets.forEach(s => $(s).hidden = s !== id); if (id === 'studio') drawTracks(); if (id === 'sound') drawKnobs(); };
+  const sheets = ['sound', 'studio', 'songs'], show = id => { sheets.forEach(s => $(s).hidden = s !== id); if (id === 'studio') drawTracks(); if (id === 'sound') drawKnobs(); };
   $('soundB').onclick = () => show('sound'); $('studioB').onclick = () => show('studio'); document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => show()); $('view').addEventListener('pointerdown', () => show(), true);
 
   // Tracks
@@ -136,12 +136,14 @@ if (document.querySelector('meta[name=build]')?.content !== BUILD) { let again; 
     $('vroom').value = song.vox.room; $('vecho').value = song.vox.echo; $('vroomO').textContent = cap(song.vox.room); $('vechoO').textContent = cap(song.vox.echo); $('mic').value = song.vox.mic;
     if (!$('syncN').textContent) $('syncN').textContent = 'With headphones on, the mic hears only your voice. Bluetooth headphones play late, so use wired ones or the phone speaker while recording. “Line up my voice” measures this phone’s delay: press it once with the speaker on.';
   }
+  $('songsB').onclick = () => { if (!$('intro').hidden) return; show(); if (S.recording) return toast('Stop recording first.'); if (S.playing) S.stop(); Game.open(); };
+  UI.camOn = camOn; UI.show = show; UI.toast = toast;
   UI.trackFail = e => { Tutor.active && Tutor.finish(); camHelp('TrackError', e); };
   $('tutB').onclick = () => { if (!$('intro').hidden) return; show(); if (S.playing) S.stop(); Tutor.start(document.body.classList.contains('cam') ? 'cam' : 'touch'); };
   UI.say = msg; UI.tracks = drawTracks; UI.sync = sync; S.onchange = sync;
   let offAt = 0;
   UI.frame = now => {
-    Tutor.frame(now);
+    Tutor.frame(now); Game.frame(now);
     const off = $('intro').hidden && S.ctx?.state !== 'running'; if (!off) offAt = 0; else offAt ||= now; const showS = off && now - offAt > 900; if ($('sndB').hidden === showS) $('sndB').hidden = !showS;
     if (S.playing) { const rel = S.ctx.currentTime - S.t0, b = Math.floor(rel / S.beat() + 1e-6), n = song.beats, from = Math.round(S.recFrom / S.beat()); $('clock').textContent = `${Math.floor(Math.max(0, b) / n) + 1}.${Math.max(0, b) % n + 1}`; $('count').textContent = S.recording && b < from && b >= from - n ? b - from + n + 1 : ''; }
     else { const b = Math.floor(S.pos / S.beat() + 1e-6); $('clock').textContent = `${Math.floor(b / song.beats) + 1}.${b % song.beats + 1}`; if ($('count').textContent) $('count').textContent = ''; }
@@ -149,8 +151,8 @@ if (document.querySelector('meta[name=build]')?.content !== BUILD) { let again; 
   };
 
   // Keyboard, for a laptop
-  addEventListener('keydown', e => { if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !$('intro').hidden || e.repeat) return; if (/^[1-9]$/.test(e.key)) { const s = App.list[e.key - 1]; if (s) S.audio().then(() => App.pluck(s, .7, .3)); } else if (e.key === 'r') $('rec').click(); else if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); $('playB').click(); } });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && S.recording) { S.stop(); drawTracks(); } });
+  addEventListener('keydown', e => { if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !$('intro').hidden || e.repeat) return; if (/^[1-9]$/.test(e.key)) { const s = App.list[e.key - 1]; if (s) S.audio().then(() => App.pluck(s, .7, .3)); } else if (Game.active) return; else if (e.key === 'r') $('rec').click(); else if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); $('playB').click(); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) Game.pause(); if (document.hidden && S.recording) { S.stop(); drawTracks(); } });
 
   // Start screen
   const HAND = /*HAND*/[[-0.521,0.886],[-0.304,0.75],[-0.156,0.485],[-0.049,0.256],[0.011,0.065],[-0.412,0.205],[-0.281,0.009],[-0.14,-0.046],[-0.011,-0.065],[-0.559,0.137],[-0.491,-0.147],[-0.381,-0.329],[-0.27,-0.487],[-0.719,0.147],[-0.737,-0.171],[-0.705,-0.411],[-0.652,-0.621],[-0.876,0.226],[-0.995,-0.01],[-1.057,-0.173],[-1.088,-0.321]]/*END*/;

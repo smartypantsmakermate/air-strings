@@ -82,3 +82,14 @@ summary{min-height:40px;display:flex;align-items:center;cursor:pointer;color:var
 #help>div{background:#fff1dc;color:#2a0f0d;border-radius:20px;padding:22px;max-width:440px;max-height:90%;overflow-y:auto}
 #help ol{padding-left:22px;margin:14px 0 18px}#help li{margin-bottom:8px}#help #helpX{color:var(--cream)}
 #helpE{font-size:14px;opacity:.75;margin:-8px 0 14px;overflow-wrap:anywhere}#helpE:empty{display:none}
+#tools button:has(svg){padding:0;width:44px}
+#game{background:#fff1dc;color:#2a0f0d;border-radius:18px;padding:10px 14px 12px;width:100%;max-width:460px;margin:0 auto;box-shadow:0 10px 40px #0008}
+#game header{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:18px;line-height:1.15}#game button{background:#2a0f0d14;color:#2a0f0d;min-height:44px}#game button.pri{background:var(--red);color:#fff}
+#gX{padding:0 12px}#gLine{height:6px;border-radius:3px;background:#2a0f0d22;overflow:hidden;margin:4px 0 8px}#gBar{display:block;height:100%;width:0;background:var(--red)}
+#gW{display:flex;flex-wrap:wrap;gap:2px 7px;font-size:17px;min-height:24px}#gW:empty{display:none}#gW span{color:#8a6a5e}#gW .done{color:#1d6b3a}#gW .now{color:#fff;background:var(--red);border-radius:6px;padding:0 6px;font-weight:700}
+#gD{font-size:16px;margin:6px 0 10px}#gB{flex-wrap:nowrap}#gB button{flex:1;padding:0 8px;white-space:nowrap}
+.stars{color:#d98a00;font-size:22px;letter-spacing:2px;white-space:nowrap}.stars i{font-style:normal;color:#8886}#gD .stars{display:block;font-size:34px;line-height:1.1}
+.game #layout,.game #undoB,.game #clearB,.game #tutB,.game #songsB,.game #bar>:not(#soundB){display:none}.game #bar #soundB{flex:1}
+.song{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center;background:#321715;border-radius:14px;padding:12px;margin-top:10px}.song b{display:block;font-size:18px;line-height:1.2}.song small{color:var(--soft);font-size:14px}.song .stars{color:#ffc24d}.song .row{grid-column:1/-1}.song .row button{flex:1 1 auto}
+#game.side{margin:0;max-width:min(420px,50%)}
+@media(orientation:landscape) and (max-height:520px){#game{padding:8px 12px}#gW{font-size:15px}#gD{font-size:15px;margin:4px 0 6px}#game button{min-height:40px}}
