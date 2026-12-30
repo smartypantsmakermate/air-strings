@@ -73,7 +73,7 @@ summary{min-height:40px;display:flex;align-items:center;cursor:pointer;color:var
 #tutLine{height:6px;border-radius:3px;background:#2a0f0d22;overflow:hidden}#tutBar{display:block;height:100%;width:0;background:var(--red);transition:width .4s}
 #tut .body{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:start;margin:10px 0}#tut small{font-size:14px}#tut h2{font-size:22px}
 #tutArt{grid-column:2;grid-row:1/3;width:132px;height:104px;border-radius:12px;background:#3a1512}#tut p{line-height:1.35}#tut p.ok{font-weight:700;color:#1d6b3a}#tut p.ok::before{content:'✓ '}
-#tut .row{justify-content:space-between}#tut .row button{background:#2a0f0d14;color:#2a0f0d}#tut .row button.pri{background:var(--red);color:#fff;flex:1}
+#tut .row{justify-content:space-between;flex-wrap:nowrap}#tut .row button{white-space:nowrap;padding:0 12px}#tutPrev,#tutNext{flex:1 1 0}#tut #tutX{background:none;text-decoration:underline;font-weight:500}#tut .row button{background:#2a0f0d14;color:#2a0f0d}#tut .row button.pri{background:var(--red);color:#fff}
 .spot{outline:4px solid #fff;outline-offset:3px;animation:spot 1.1s infinite alternate}#insts.spot{outline-offset:-4px;border-radius:14px}@keyframes spot{to{outline-color:#ff5a4a}}
 @media(prefers-reduced-motion:reduce){.spot{animation:none}#tutBar{transition:none}}
 @media(max-width:430px){#tools button{padding:0 10px}#tools #tutB{min-width:40px}#tools select{padding:0 6px}#tut p{grid-column:1}#tutArt{width:112px;height:88px}}
