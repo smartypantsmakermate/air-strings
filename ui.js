@@ -47,7 +47,7 @@ window.UI = {};
   $('camB').onclick = () => document.body.classList.contains('cam') ? App.camOff() : camOn();
   async function camOn() {
     $('help').hidden = true; msg('Starting the camera…');
-    try { await App.camera(p => msg(p < 1 ? `Loading hand tracking, ${Math.round(p * 100)}%` : 'Starting hand tracking…')); msg('Prop the phone up and show both hands. Pinch and pull to stretch a string.', 9000); sync(); if (S.ctx?.state !== 'running') S.audio(); return true; }
+    try { await App.camera(p => msg(p < 1 ? `Loading hand tracking, ${Math.round(p * 100)}%` : 'Starting hand tracking…')); msg('Prop the phone up and show both hands. Pinch and pull to stretch a string. To resize one, point at an end dot, hold for a moment, then move.', 12000); sync(); if (S.ctx?.state !== 'running') S.audio(); return true; }
     catch (e) { console.warn(e); msg(''); sync(); camHelp(e.name); return false; }
   }
   function camHelp(why) {
@@ -58,7 +58,7 @@ window.UI = {};
       : ['The camera is blocked', ['Tap the icon at the left of the address bar, then Permissions, and allow Camera.', 'Reload this page.']];
     $('helpT').textContent = t; $('helpL').replaceChildren(...steps.map(x => Object.assign(document.createElement('li'), {textContent: x}))); $('help').hidden = false; $('helpR').focus();
   }
-  $('helpR').onclick = () => { S.audio(); camOn(); }; $('helpX').onclick = () => { $('help').hidden = true; msg('Swipe across the strings. Hold two fingers down and spread them to add a string.', 8000); };
+  $('helpR').onclick = () => { S.audio(); camOn(); }; $('helpX').onclick = () => { $('help').hidden = true; msg('Swipe across the strings. Hold two fingers down and spread them to add a string. Drag an end dot to make a string longer or shorter.', 8000); };
 
   // Sound: a bar that stays until sound is really running
   let tries = 0; $('sndB').onclick = async () => { const ok = ++tries > 1 ? await S.rebuild() : await S.audio(); if (ok) { tries = 0; testSound(); } sync(); };
@@ -157,7 +157,7 @@ window.UI = {};
   new ResizeObserver(poster).observe($('poster'));
   const enter = () => { $('intro').hidden = true; sync(); document.querySelector('#insts [aria-pressed=true]')?.scrollIntoView({inline: 'center', block: 'nearest'}); };
   $('go').onclick = () => { S.audio().catch(() => {}); enter(); camOn(); };
-  $('byhand').onclick = () => { S.audio().catch(() => {}); enter(); msg('Swipe across the strings. Hold two fingers down and spread them to add a string.', 8000); };
+  $('byhand').onclick = () => { S.audio().catch(() => {}); enter(); msg('Swipe across the strings. Hold two fingers down and spread them to add a string. Drag an end dot to make a string longer or shorter.', 8000); };
 
   S.load().then(v => { if (v?.strings?.length) App.setStrings(v.strings); else App.layout('scale'); song.sing = false; sync(); if (S.tracks.length) $('introN').textContent = 'Your last song is still here. Video and singing stay on this device.'; });
   sync();
