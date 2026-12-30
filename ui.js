@@ -1,7 +1,7 @@
 /* Controls: dock, sheets, tracks, export, start screen. */
 window.UI ||= {};
 // A browser can hold an older index.html than these scripts. If so, fetch the matching page once.
-const BUILD = '7';
+const BUILD = '8';
 if (document.querySelector('meta[name=build]')?.content !== BUILD) { let again; try { again = sessionStorage.getItem('build') === BUILD; sessionStorage.setItem('build', BUILD); } catch { again = true; } if (!again) location.replace(location.pathname + '?b=' + BUILD); }
 {
   const $ = i => document.getElementById(i), S = Studio, song = S.song, cap = s => Math.round(s * 100) + '%';

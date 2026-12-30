@@ -43,13 +43,20 @@ const Studio = (() => {
   function applyKnobs() { if (S.ctx) for (const id in S.live) S.live[id].set(withEcho(knobs(id))); for (const t of S.tracks) chans.get(t.id)?.set(tset(t)); save(); }
   const tset = t => ({...t.set, vol: t.vol, mute: t.mute || (S.tracks.some(x => x.solo) && !t.solo), pan: t.pan, echoT: beat() * (t.kind === 'voice' ? .5 : .75)});
 
-  function sound(chan, ctx, ev, when) { ev.n.forEach((m, i) => Synth.play(ctx, chan, m, ev.v * (ev.n.length > 1 ? .62 : 1), when + i * .014, ev.s + ':' + i, ev.p || 0)); }
+  function sound(chan, ctx, ev, when, unit = 1) { ev.n.forEach((m, i) => Synth.play(ctx, chan, m, ev.v * (ev.n.length > 1 ? .62 : 1), when + i * .014, ev.s + ':' + i, ev.p || 0, ev.h, ev.c, unit)); }
   // A note played on the stage right now
+  const last = new Map(); // the recorded note now sounding on each string, so that bends can be added to it
   function pluck(ev) {
+    last.delete(ev.s);
     if (!S.ctx || S.ctx.state !== 'running') return;
     const now = S.ctx.currentTime; sound(liveChan(S.song.inst), S.ctx, ev, now);
-    if (S.recording && take) { const t = now - t0; if (t > take.from - .12) take.ev.push({...ev, t: Math.max(take.from, t), i: S.song.inst}); }
+    if (S.recording && take) { const t = now - t0; if (t > take.from - .12) { const e = {...ev, t: Math.max(take.from, t), i: S.song.inst}; take.ev.push(e); last.set(ev.s, {e, at: now}); } }
   }
+  function bend(s, cents) {
+    if (!S.ctx) return; const c = S.live[S.song.inst]; if (c) Synth.bend(S.ctx, c, s, cents);
+    const l = S.recording && last.get(s); if (l) { const a = l.e.c ||= [], dt = S.ctx.currentTime - l.at, z = a.at(-1); if (z && dt - z[0] < .015) z[1] = cents; else if (!z || Math.abs(z[1] - cents) > 1) a.push([dt, cents]); }
+  }
+  const ringing = s => !!S.ctx && !!S.live[S.song.inst] && Synth.ringing(S.ctx, S.live[S.song.inst], s);
 
   const loopSec = t => t.loop * bar();
   const quantise = (t, q) => { if (!q) return t; const g = beat() * 4 / q; return Math.round(t / g) * g; };
@@ -75,9 +82,9 @@ const Studio = (() => {
   function tick() {
     const now = S.ctx.currentTime, to = now + .22 - t0;
     if (to > cursor) {
-      for (const t of S.tracks) if (t.kind !== 'voice') { const c = chans.get(t.id); if (c) for (const [x, e] of events(t, cursor, to)) sound(c, S.ctx, e, t0 + x); }
+      for (const t of S.tracks) if (t.kind !== 'voice') { const c = chans.get(t.id); if (c) for (const [x, e] of events(t, cursor, to)) sound(c, S.ctx, e, t0 + x, beat()); }
       if (S.recording && S.song.loop && take) { // what was just played comes round again, like a loop pedal
-        const L = S.song.loop * bar(); for (const e of take.ev) { const q = quantise(e.t, S.song.quant); for (let x = q + Math.max(1, Math.ceil((cursor - q) / L - 1e-9)) * L; x < to; x += L) sound(liveChan(e.i), S.ctx, e, t0 + x); }
+        const L = S.song.loop * bar(); for (const e of take.ev) { const q = quantise(e.t, S.song.quant); for (let x = q + Math.max(1, Math.ceil((cursor - q) / L - 1e-9)) * L; x < to; x += L) sound(liveChan(e.i), S.ctx, {...e, s: 'loop' + e.s}, t0 + x); }
       }
       cursor = to;
     }
@@ -113,7 +120,7 @@ const Studio = (() => {
   function finish(tk, end) {
     let made = 0; const B = beat();
     for (const id of new Set(tk.ev.map(e => e.i))) {
-      const ev = tk.ev.filter(e => e.i === id).map(e => ({b: e.t / B, n: e.n, v: e.v, s: e.s, p: e.p}));
+      const ev = tk.ev.filter(e => e.i === id).map(e => ({b: e.t / B, n: e.n, v: e.v, s: e.s, p: e.p, ...(e.h && {h: 1}), ...(e.c && {c: e.c.map(([t, c]) => [t / B, c])})}));
       const k = knobs(id); S.tracks.push({id: 't' + Date.now() + uid++, kind: 'inst', inst: id, name: Synth.byId[id].name, ev, loop: S.song.loop, start: tk.from / B, end: Math.max(1, Math.ceil(Math.max(end / bar() - .3, tk.ev.at(-1).t / bar() + .01))) * S.song.beats, q: S.song.quant, set: {...k}, vol: k.vol, pan: 0}); made++;
     }
     if (tk.voice?.length) {
@@ -132,7 +139,7 @@ const Studio = (() => {
     const raw = S.song.phones; try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch {}
     const st = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: !raw, noiseSuppression: false, autoGainControl: false, channelCount: 1}});
     const src = S.ctx.createMediaStreamSource(st), mon = S.ctx.createGain(); mon.gain.value = 0;
-    if (!S.ctx.tapReady) { await S.ctx.audioWorklet.addModule('recorder-worklet.js?v=7'); S.ctx.tapReady = true; }
+    if (!S.ctx.tapReady) { await S.ctx.audioWorklet.addModule('recorder-worklet.js?v=8'); S.ctx.tapReady = true; }
     const tap = new AudioWorkletNode(S.ctx, 'tap', {numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit'}), sink = S.ctx.createGain(); sink.gain.value = 0;
     src.connect(tap).connect(sink).connect(S.ctx.destination);
     const mc = Synth.vocal(S.ctx, S.M, {...S.song.vox, vol: .8, mute: false}); src.connect(mon).connect(mc.inp);
@@ -163,7 +170,7 @@ const Studio = (() => {
     for (const t of tr) { const c = chanOf(off, M, t); if (only) c.set({...tset(t), mute: false}); cs.set(t.id, c); }
     // Notes are handed over a few seconds at a time, so a long song mixes quickly
     const todo = tr.flatMap(t => t.kind === 'voice' ? [] : [...events(t, 0, length() + .001)].map(([x, e]) => [x, e, cs.get(t.id)])).sort((a, b) => a[0] - b[0]); let i = 0;
-    const feed = to => { while (i < todo.length && todo[i][0] < to) { const [x, e, c] = todo[i++]; sound(c, off, e, x + .02); } }, step = off.suspend ? 3 : 1e9;
+    const feed = to => { while (i < todo.length && todo[i][0] < to) { const [x, e, c] = todo[i++]; sound(c, off, e, x + .02, beat()); } }, step = off.suspend ? 3 : 1e9;
     feed(step + .2); for (let t = step; t < len; t += step) off.suspend(t).then(() => { on?.(t / len); feed(t + step + .2); off.resume(); });
     const keep = S.tracks; S.tracks = tr; startVoices(off, 0, .02, t => cs.get(t.id)); S.tracks = keep;
     const b = await off.startRendering(); let pk = 0; const L = b.getChannelData(0), R = b.getChannelData(1); for (let i = 0; i < L.length; i++) pk = Math.max(pk, Math.abs(L[i]), Math.abs(R[i]));
@@ -185,7 +192,7 @@ const Studio = (() => {
   function restore(t, i) { S.tracks.splice(i, 0, t); if (S.playing) { chans.set(t.id, chanOf(S.ctx, S.M, t)); } save(); }
   function retune(t) { chans.get(t.id)?.close(); chans.delete(t.id); save(); }
   function seek(p) { const was = S.playing && !S.recording; if (S.recording) return; if (was) stop(); S.pos = Math.max(0, p); if (was) start(false); emit(); }
-  Object.assign(S, {audio, rebuild, IOS, knobs, applyKnobs, pluck, start, stop, seek, length, beat, bar, openMic, closeMic, monitor, calibrate, latency, bounce, wav, save, load, refresh, remove, restore, retune, warm, events, liveChan});
+  Object.assign(S, {audio, rebuild, IOS, knobs, applyKnobs, pluck, bend, ringing, start, stop, seek, length, beat, bar, openMic, closeMic, monitor, calibrate, latency, bounce, wav, save, load, refresh, remove, restore, retune, warm, events, liveChan});
   Object.defineProperties(S, {onchange: {set(f) { onchange = f; }}, t0: {get: () => t0}, recFrom: {get: () => take ? take.from : 0}});
   return S;
 })();

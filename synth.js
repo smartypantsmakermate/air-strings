@@ -195,17 +195,22 @@ const Synth = (() => {
     ch.set(s); return ch;
   }
   let rr = 0;
-  function play(ctx, ch, midi, v, when, sid, pan = 0) {
+  // ham: a hammered or tapped note, which has no pick attack. bends: [[seconds after the note, cents]...]
+  function play(ctx, ch, midi, v, when, sid, pan = 0, ham = 0, bends = null, unit = 1) {
     when = Math.max(when, ctx.currentTime);
     const src = ctx.createBufferSource(), g = ctx.createGain(), lp = ctx.createBiquadFilter(), p = ctx.createStereoPanner();
-    src.buffer = buffer(ctx, ch.id, midi, rr++ & 1); src.detune.value = Math.sin(rr * 12.9) * 1.5;
+    src.buffer = buffer(ctx, ch.id, midi, rr++ & 1); const base = Math.sin(rr * 12.9) * 1.5; src.detune.setValueAtTime(base + (bends?.length && bends[0][0] <= 0 ? bends[0][1] : 0), when);
+    if (bends) for (const [dt, c] of bends) if (dt > 0) src.detune.setTargetAtTime(base + c, when + dt * unit, .012);
     lp.type = 'lowpass'; lp.Q.value = .3; lp.frequency.value = Math.min(ctx.sampleRate * .45, 900 + v * v * 15000);
-    p.pan.value = pan; const a = .25 + .85 * v; g.gain.setValueAtTime(a, when);
+    p.pan.value = pan; const a = .25 + .85 * v, skip = ham ? byId[ch.id].kind === 'bow' ? .07 : .014 : 0; if (ham) { lp.frequency.value *= .6; g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(a, when + .006); } else g.gain.setValueAtTime(a, when);
     const life = Math.min(src.buffer.duration, .25 + ch.sus * ch.sus * 5);
     if (life < src.buffer.duration) g.gain.setTargetAtTime(0, when + life * .6, life * .12);
-    line(src, lp, g, p, ch.inp); src.onended = () => p.disconnect(); src.start(when); src.stop(when + Math.min(src.buffer.duration, life * 1.4) + .01);
-    if (sid != null) { const old = ch.voices.get(sid); if (old && old.end > when) { old.g.gain.cancelScheduledValues(when); old.g.gain.setTargetAtTime(0, when, .012); try { old.src.stop(when + .1); } catch {} } ch.voices.set(sid, {src, g, end: when + life * 1.4}); }
+    line(src, lp, g, p, ch.inp); src.onended = () => p.disconnect(); src.start(when, skip); src.stop(when + Math.min(src.buffer.duration, life * 1.4) + .01);
+    if (sid != null) { const old = ch.voices.get(sid); if (old && old.end > when) { old.g.gain.cancelScheduledValues(when); old.g.gain.setTargetAtTime(0, when, .012); try { old.src.stop(when + .1); } catch {} } ch.voices.set(sid, {src, g, base, end: when + life * 1.4}); }
   }
+  const each = (ch, s, f) => { for (let i = 0; i < 4; i++) { const v = ch.voices.get(s + ':' + i); if (v) f(v); } };
+  function bend(ctx, ch, s, cents) { each(ch, s, v => v.src.detune.setTargetAtTime(v.base + cents, ctx.currentTime, .012)); }
+  function ringing(ctx, ch, s) { return (ch.voices.get(s + ':0')?.end || 0) > ctx.currentTime + .05; }
   function hush(ctx, ch) { for (const {g, src} of ch.voices.values()) { g.gain.cancelScheduledValues(ctx.currentTime); g.gain.setTargetAtTime(0, ctx.currentTime, .03); try { src.stop(ctx.currentTime + .3); } catch {} } ch.voices.clear(); }
 
   // Vocal chain, voiced after well-known microphones
@@ -226,6 +231,6 @@ const Synth = (() => {
     ch.set(s); return ch;
   }
   function click(ctx, when, accent, out) { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = accent ? 1760 : 1175; g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(accent ? .5 : .3, when + .001); g.gain.exponentialRampToValueAtTime(.0001, when + .05); o.connect(g).connect(out || ctx.destination); o.start(when); o.stop(when + .06); return o; }
-  return {INST, byId, MICS, hz, render, buffer, master, channel, play, hush, vocal, click};
+  return {INST, byId, MICS, hz, render, buffer, master, channel, play, bend, ringing, hush, vocal, click};
 })();
 if (typeof module !== 'undefined') module.exports = Synth;
