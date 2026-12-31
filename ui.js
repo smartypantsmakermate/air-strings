@@ -1,7 +1,7 @@
 /* Controls: dock, sheets, tracks, export, start screen. */
 window.UI ||= {};
 // A browser can hold an older index.html than these scripts. If so, fetch the matching page once.
-const BUILD = '8';
+const BUILD = '9';
 if (document.querySelector('meta[name=build]')?.content !== BUILD) { let again; try { again = sessionStorage.getItem('build') === BUILD; sessionStorage.setItem('build', BUILD); } catch { again = true; } if (!again) location.replace(location.pathname + '?b=' + BUILD); }
 {
   const $ = i => document.getElementById(i), S = Studio, song = S.song, cap = s => Math.round(s * 100) + '%';
@@ -71,6 +71,40 @@ if (document.querySelector('meta[name=build]')?.content !== BUILD) { let again; 
   $('testB').onclick = async () => { const ok = await S.audio(); if (ok) testSound(); $('testN').textContent = ok ? 'Four notes are playing now. If you hear nothing, turn the volume up while they play, check the silent switch, and check that sound is not going to Bluetooth headphones.' : 'The phone is holding the sound back. Close any call or other audio app, then press the red bar at the top.'; sync(); };
 
   // Sheets
+  // Loops: small round pictures in a corner of the stage. Tap or pinch one to pause it, drag to use another corner.
+  const LOOPI = I('M6 4h8a5 5 0 0 1 0 12h-3v2.500L6.500 15l4.500-3.500V14h3a3 3 0 0 0 0-8H6a3 3 0 0 0-2.200 5l-1.500 1.400A5 5 0 0 1 6 4z'.replace(/(\.\d)00/g, '$1')); $('loopB').innerHTML = LOOPI + '<span>Loop</span>';
+  const say = (t, ms) => { if (!Tutor.active) msg(t, ms); };
+  async function loopNow(circled) {
+    if (Game.active || !$('intro').hidden) return; show(); let r; try { r = await S.loopPress(circled); } catch { return toast('Sound is off. Press the red bar at the top first.'); }
+    if (r === 'count') say(song.loop ? `Get ready. Play for ${song.loop} bar${song.loop > 1 ? 's' : ''} after the count.` : `Get ready. Play a few notes after the count, then ${circled ? 'draw a circle again' : 'press Loop again'}.`, 9000);
+    else if (r === 'busy') { if (!circled) toast('Stop recording first.'); } else if (r === 'full') toast('Eight loops is the most. Delete one to add another.'); else if (r === 'empty') { msg(''); toast('Nothing was played, so no loop was made.'); } else if (r === 'cancelled') msg('');
+  }
+  $('loopB').onclick = () => loopNow(false); UI.circle = s => loopNow(s);
+  S.onloop = made => { if (!made) { msg(''); return toast('Nothing was played, so no loop was made.'); } say(`Loop ${S.loops().size} is playing. Keep playing over it, or make another.`, 5000); UI.event('loop', made); };
+  const box = $('loops'); let tileKey = ''; const seen = new Set();
+  function flip(g) { const ts = S.loops().get(g); if (!ts) return; if (!S.playing) { ts.forEach(t => t.mute = false); S.start(false, 'on').catch(() => toast('Sound is off. Press the red bar at the top first.')); } else { const m = !ts[0].mute; ts.forEach(t => t.mute = m); } ts.forEach(S.refresh); }
+  function tiles() {
+    const L = S.loops(), c = Tutor.active && !/b/.test(song.corner || '') ? 'br' : song.corner || 'tr', key = [...L].map(([g, t]) => g + t.map(x => x.inst + x.ev.length + !!x.mute)).join() + c + S.playing;
+    if (key === tileKey) return; tileKey = key; box.className = c;
+    box.replaceChildren(...[...L].map(([g, ts], i) => {
+      const d = document.createElement('div'), n = ts[0].loop, off = ts[0].mute || !S.playing; d.className = 'loop' + (off ? ' off' : '') + (seen.has(g) ? '' : ' new'); seen.add(g); d.dataset.g = g; d.style.setProperty('--c', Synth.byId[ts[0].inst].color);
+      d.innerHTML = `<button class="t" aria-pressed="${!off}" aria-label="Loop ${i + 1}, ${ts.map(t => t.name).join(' and ')}, ${n} bar${n > 1 ? 's' : ''}. ${off ? 'Play' : 'Pause'}"><canvas width="128" height="128"></canvas></button><button class="x" aria-label="Delete loop ${i + 1}">${I('M5 3.6L3.6 5l5 5-5 5L5 16.4l5-5 5 5 1.4-1.4-5-5 5-5L15 3.6l-5 5z')}</button>`;
+      d.querySelector('.x').onclick = () => { const back = S.dropLoop(g); toast('Loop deleted.', 'Undo', back); }; d.querySelector('.t').onclick = e => { if (!e.detail) flip(g); }; return d; }));
+  }
+  function drawTiles() { // each note is a dot on a dial; the hand shows where the loop is
+    const L = S.loops(), now = S.playing ? S.ctx.currentTime - S.t0 : 0;
+    for (const d of box.children) { const ts = L.get(d.dataset.g), c = d.querySelector('canvas'), x = c.getContext('2d'); if (!ts) continue; const len = ts[0].loop * song.beats, p = (((now / S.beat()) % len) + len) % len / len, off = d.classList.contains('off'); x.clearRect(0, 0, 128, 128);
+      x.lineWidth = 9; x.strokeStyle = '#ffffff33'; x.beginPath(); x.arc(64, 64, 55, 0, 7); x.stroke(); if (!off) { x.strokeStyle = '#fff'; x.beginPath(); x.arc(64, 64, 55, -1.571, -1.571 + p * 6.283); x.stroke(); }
+      const all = ts.flatMap(t => t.ev.flatMap(e => e.n)), lo = Math.min(...all), hi = Math.max(...all, lo + 1); for (const t of ts) for (const e of t.ev) { const a = e.b / len * 6.283 - 1.571, r = 22 + 20 * (e.n[0] - lo) / (hi - lo), hit = !off && ((p - e.b / len + 1) % 1) * len < .4; x.fillStyle = off ? '#ffffff80' : hit ? '#fff' : Synth.byId[t.inst].color; x.beginPath(); x.arc(64 + r * Math.cos(a), 64 + r * Math.sin(a), hit ? 11 : 7, 0, 7); x.fill(); } }
+  }
+  // Coordinates are stage pixels, shared by fingers on the glass and pinches on camera
+  UI.tileAt = (x, y) => { if (Game.active) return null; const v = $('stage').getBoundingClientRect(); for (const d of box.children) { const r = d.getBoundingClientRect(); if (Math.hypot(r.left + r.width / 2 - v.left - x, r.top + r.height / 2 - v.top - y) < r.width * .75) return {g: d.dataset.g, x, y, cx: x, cy: y}; } return null; };
+  UI.tileDrag = (q, x, y) => { q.cx = x; q.cy = y; if (Math.hypot(x - q.x, y - q.y) > 24) q.moved = true; if (q.moved) box.style.transform = `translate(${x - q.x}px,${y - q.y}px)`; };
+  UI.tileDrop = q => { box.style.transform = ''; if (!q.moved) return flip(q.g); song.corner = (q.cy > App.H / 2 ? 'b' : 't') + (q.cx > App.W / 2 ? 'r' : 'l'); S.save(); };
+  let tq = null; const sp = e => { const v = $('stage').getBoundingClientRect(); return [e.clientX - v.left, e.clientY - v.top]; };
+  box.addEventListener('pointerdown', e => { const t = e.target.closest('.t'); if (!t) return; t.setPointerCapture(e.pointerId); const [x, y] = sp(e); tq = {g: t.parentNode.dataset.g, x, y, cx: x, cy: y}; });
+  box.addEventListener('pointermove', e => { if (tq) UI.tileDrag(tq, ...sp(e)); }); box.addEventListener('pointerup', () => { if (tq) { const q = tq; tq = null; UI.tileDrop(q); } }); box.addEventListener('pointercancel', () => { tq = null; box.style.transform = ''; });
+
   const sheets = ['sound', 'studio', 'songs'], show = id => { sheets.forEach(s => $(s).hidden = s !== id); if (id === 'studio') drawTracks(); if (id === 'sound') drawKnobs(); };
   $('soundB').onclick = () => show('sound'); $('studioB').onclick = () => show('studio'); document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => show()); $('view').addEventListener('pointerdown', () => show(), true);
 
@@ -131,6 +165,7 @@ if (document.querySelector('meta[name=build]')?.content !== BUILD) { let again; 
     document.querySelectorAll('#insts button').forEach(b => b.setAttribute('aria-pressed', b.dataset.i === song.inst)); bind.all.forEach(f => f());
     $('playB').innerHTML = S.playing ? STOP : S.pos > .05 && S.pos >= S.length() - .05 ? BACK : PLAY; $('playB').setAttribute('aria-label', S.playing ? 'Stop' : 'Play song'); $('playB').disabled = S.recording || (!S.tracks.length && !S.playing);
     $('rec').setAttribute('aria-pressed', S.recording); $('rec').querySelector('span').textContent = S.recording ? 'Stop' : 'Record';
+    $('loopB').setAttribute('aria-pressed', !!S.loop); $('loopB').querySelector('span').textContent = S.loop ? 'Finish' : 'Loop'; $('rec').disabled = !!S.loop; $('bpm').disabled = $('beats').disabled = S.playing;
     $('sing').setAttribute('aria-pressed', song.sing && !!S.mic); $('lvl').hidden = !S.mic; $('camB').setAttribute('aria-pressed', document.body.classList.contains('cam'));
     for (const [id, v] of [['clickB', song.click], ['countB', song.countIn], ['phones', song.phones], ['hear', song.hear]]) $(id).setAttribute('aria-pressed', !!v); $('hear').disabled = !song.phones;
     $('vroom').value = song.vox.room; $('vecho').value = song.vox.echo; $('vroomO').textContent = cap(song.vox.room); $('vechoO').textContent = cap(song.vox.echo); $('mic').value = song.vox.mic;
@@ -143,16 +178,16 @@ if (document.querySelector('meta[name=build]')?.content !== BUILD) { let again; 
   UI.say = msg; UI.tracks = drawTracks; UI.sync = sync; S.onchange = sync;
   let offAt = 0;
   UI.frame = now => {
-    Tutor.frame(now); Game.frame(now);
+    Tutor.frame(now); Game.frame(now); tiles(); if (box.children.length) drawTiles();
     const off = $('intro').hidden && S.ctx?.state !== 'running'; if (!off) offAt = 0; else offAt ||= now; const showS = off && now - offAt > 900; if ($('sndB').hidden === showS) $('sndB').hidden = !showS;
-    if (S.playing) { const rel = S.ctx.currentTime - S.t0, b = Math.floor(rel / S.beat() + 1e-6), n = song.beats, from = Math.round(S.recFrom / S.beat()); $('clock').textContent = `${Math.floor(Math.max(0, b) / n) + 1}.${Math.max(0, b) % n + 1}`; $('count').textContent = S.recording && b < from && b >= from - n ? b - from + n + 1 : ''; }
+    if (S.playing) { const rel = S.ctx.currentTime - S.t0, b = Math.floor(rel / S.beat() + 1e-6), n = song.beats, from = Math.round((S.loop ? S.loop.from : S.recFrom) / S.beat()); $('clock').textContent = `${Math.floor(Math.max(0, b) / n) + 1}.${Math.max(0, b) % n + 1}`; $('count').textContent = (S.recording || S.loop) && b < from && b >= from - n ? b - from + n + 1 : ''; }
     else { const b = Math.floor(S.pos / S.beat() + 1e-6); $('clock').textContent = `${Math.floor(b / song.beats) + 1}.${b % song.beats + 1}`; if ($('count').textContent) $('count').textContent = ''; }
     if (S.mic) { const l = S.mic.level; $('lvl').style.transform = `scaleX(${Math.min(1, Math.sqrt(l))})`; $('lvl').className = l > .97 ? 'hot' : ''; }
   };
 
   // Keyboard, for a laptop
-  addEventListener('keydown', e => { if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !$('intro').hidden || e.repeat) return; if (/^[1-9]$/.test(e.key)) { const s = App.list[e.key - 1]; if (s) S.audio().then(() => App.pluck(s, .7, .3)); } else if (Game.active) return; else if (e.key === 'r') $('rec').click(); else if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); $('playB').click(); } });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) Game.pause(); if (document.hidden && S.recording) { S.stop(); drawTracks(); } });
+  addEventListener('keydown', e => { if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !$('intro').hidden || e.repeat) return; if (/^[1-9]$/.test(e.key)) { const s = App.list[e.key - 1]; if (s) S.audio().then(() => App.pluck(s, .7, .3)); } else if (Game.active) return; else if (e.key === 'l') $('loopB').click(); else if (e.key === 'r') $('rec').click(); else if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); $('playB').click(); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) Game.pause(); if (document.hidden && (S.recording || S.loop)) { S.stop(); drawTracks(); } });
 
   // Start screen
   const HAND = /*HAND*/[[-0.521,0.886],[-0.304,0.75],[-0.156,0.485],[-0.049,0.256],[0.011,0.065],[-0.412,0.205],[-0.281,0.009],[-0.14,-0.046],[-0.011,-0.065],[-0.559,0.137],[-0.491,-0.147],[-0.381,-0.329],[-0.27,-0.487],[-0.719,0.147],[-0.737,-0.171],[-0.705,-0.411],[-0.652,-0.621],[-0.876,0.226],[-0.995,-0.01],[-1.057,-0.173],[-1.088,-0.321]]/*END*/;

@@ -5,12 +5,12 @@
 <title>Air Strings</title>
 <meta name="claude:search" content="A hand-tracking musical instrument and small recording studio for a phone. The player stretches glowing strings between pinched fingers in front of the camera and flicks them to play, or plays by touch, with sounds modelled on famous guitars, violins, pianos and synths. A tutorial teaches each gesture, and a game mode teaches famous tunes note by note, with scores and stars. It records layered takes and singing and exports the song. Red poster start screen and dark stage. Also known as air guitar, air harp, looper or multitrack recorder.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="build" content="8">
+<meta name="build" content="9">
 <meta name="theme-color" content="#17090c">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@400..800&display=swap">
-<link rel="stylesheet" href="app.css?v=8">
+<link rel="stylesheet" href="app.css?v=9">
 </head>
 <body>
 <main id="view">
@@ -38,6 +38,7 @@
       <div class="row"><button id="tutPrev">Previous</button><button id="tutX">Close tutorial</button><button id="tutNext">Next</button></div>
     </section>
   </div>
+  <div id="loops" role="group" aria-label="Loops"></div>
   <div id="count" aria-live="assertive"></div>
   <div id="msg" role="status"></div>
 </main>
@@ -47,8 +48,9 @@
     <button id="playB" aria-label="Play song"></button>
     <span id="clock">1.1</span>
     <button id="rec" aria-pressed="false"><i></i><span>Record</span></button>
+    <button id="loopB" aria-pressed="false" aria-label="Loop: repeat a few notes"></button>
     <button id="sing" aria-pressed="false" aria-label="Sing: record your voice"><svg viewBox="0 0 20 20"><path d="M10 1a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3zM4 9a6 6 0 0 0 5 5.9V17H6v2h8v-2h-3v-2.1A6 6 0 0 0 16 9h-2a4 4 0 0 1-8 0z"/></svg><span>Sing</span><i id="lvl"></i></button>
-    <button id="soundB">Sound</button>
+    <button id="soundB" aria-label="Sound"><svg viewBox="0 0 20 20"><path d="M3 4h7v2H3zM14 4h3v2h-3zM10.5 2.5h3v5h-3zM3 9h2v2H3zM9 9h8v2H9zM5.5 7.5h3v5h-3zM3 14h8v2H3zM15 14h2v2h-2zM11.5 12.5h3v5h-3z"/></svg><span>Sound</span></button>
     <button id="studioB" aria-label="Studio: tracks and export"><svg viewBox="0 0 20 20"><path d="M2 4h11v3H2zM6 8.5h12v3H6zM2 13h9v3H2z"/></svg><span>Studio</span></button>
   </div>
 </div>
@@ -83,7 +85,7 @@
   <div class="grid">
     <label>Tempo, beats per minute<input type="number" id="bpm" min="40" max="220" inputmode="numeric"></label>
     <label>Beats in a bar<select id="beats"><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
-    <label>Loop while recording<select id="loop"><option value="0">Off, play straight through</option><option value="1">1 bar</option><option value="2">2 bars</option><option value="4">4 bars</option><option value="8">8 bars</option></select></label>
+    <label>Loop length<select id="loop"><option value="0">Ends when I finish it</option><option value="1">1 bar</option><option value="2">2 bars</option><option value="4">4 bars</option><option value="8">8 bars</option></select></label>
     <label>Tighten timing of new takes<select id="quant"><option value="0">Off, as played</option><option value="4">To the beat</option><option value="8">To eighth notes</option><option value="12">To triplets</option><option value="16">To sixteenth notes</option></select></label>
   </div>
   <p class="row" style="margin-top:12px"><button id="tap">Tap tempo</button><button id="clickB">Click</button><button id="countB">Count-in</button></p>
@@ -110,6 +112,6 @@
 </section>
 <section id="help" role="dialog" aria-labelledby="helpT" hidden><div><h2 id="helpT"></h2><ol id="helpL"></ol><p id="helpE"></p><div class="row"><button class="pri" id="helpR">Try again</button><button id="helpX">Play by touch</button></div></div></section>
 <div id="toast" hidden role="status"><span></span><button></button></div>
-<script src="synth.js?v=8"></script><script src="studio.js?v=8"></script><script src="app.js?v=8"></script><script src="songs.js?v=8"></script><script src="tutor.js?v=8"></script><script src="game.js?v=8"></script><script src="ui.js?v=8"></script>
+<script src="synth.js?v=9"></script><script src="studio.js?v=9"></script><script src="app.js?v=9"></script><script src="songs.js?v=9"></script><script src="tutor.js?v=9"></script><script src="game.js?v=9"></script><script src="ui.js?v=9"></script>
 </body>
 </html>

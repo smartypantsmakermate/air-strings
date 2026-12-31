@@ -71,13 +71,13 @@ const App = (() => {
   const along = (s, x, y) => { const x1 = s.x1 * W, y1 = s.y1 * H, rx = s.x2 * W - x1, ry = s.y2 * H - y1, u = ((x - x1) * rx + (y - y1) * ry) / (rx * rx + ry * ry || 1), v = Math.min(1, Math.max(0, u)); return {u, d: Math.hypot(x1 + v * rx - x, y1 + v * ry - y)}; };
   // A pointing hand taps: its fingertip lands on a string, may slide along it, and lifts away. Very fast sweeps still pluck.
   function tapAt(h, p, now, dt) {
-    const R = ref(), x = p[8].x, y = p[8].y, ok = pointing(p) && !h.point, q = h.tap;
+    const R = ref(), x = p[8].x, y = p[8].y, turning = (h.circ?.turn || 0) > .28, ok = pointing(p) && !h.point && !turning, q = h.tap;
     if (q) {
       if (ok) q.ok = now; const {u, d} = along(q.s, x, y);
-      if (!strs.includes(q.s) || now - q.ok > 130 || d > R * .06 || u < -.03 || u > 1.03) { h.tap = null; h.last[q.s.id] = now; lift(q, now - q.at > 90); return ok; }
+      if (!strs.includes(q.s) || now - q.ok > 130 || d > R * .06 || u < -.03 || u > 1.03) { h.tap = null; h.last[q.s.id] = now; lift(q, now - q.at > 90 && !turning); return ok || turning; }
       if (ok) { const k = fret(q.s, u, q.k); if (k !== q.k) { q.k = k; hammer(q, .5); } } return true;
     }
-    if (!ok || !h.prev || dt > .2) return false;
+    if (turning) return true; if (!ok || !h.prev || dt > .2) return false;
     const a = h.prev[8], sp = Math.hypot(x - a.x, y - a.y) / dt / R; if (sp > 5) return false; const slow = sp < .5; if (!slow) h.mv = now; else if (now - (h.mv || 0) > 150) return true; // must have just moved in
     let b = null, bd = 1e9; for (const s of strs) { if (s.m != null || held(s) || now - (h.last[s.id] || 0) < 100) continue; const c = cross(a.x, a.y, x, y, s), {u, d} = along(s, x, y); if ((c >= 0 || d < R * (slow ? .045 : .018)) && u > 0 && u < 1 && d < bd) { bd = d; b = {s, k: fret(s, u), at: now, ok: now}; } }
     if (b) { h.tap = b; hammer(b, .4 + Math.max(.8, sp) / 6); } return true;
@@ -101,6 +101,23 @@ const App = (() => {
   function drop(gr) { const s = gr.s; if (!strs.includes(s) || held(s)) return; if (len(s) < ref() * .13) strs = strs.filter(x => x !== s); else { const fresh = s.fresh; s.fresh = 0; if (!Studio.recording) pluck(s, .4, .5); tell(fresh ? 'made' : 'resized'); } Studio.save(); if (Studio.ctx) Studio.warm(); }
   function stretch(a, b, ax, ay, bx, by) { if (strs.length >= 14) return; snap(); const s = add({x1: ax / W, y1: ay / H, x2: bx / W, y2: by / H, d: 0, ch: song.chord}); s.fresh = 1; s.d = toDeg(len(s)); a.grab = {s, k: 1}; b.grab = {s, k: 2}; a.free = b.free = a.pull = b.pull = null; }
 
+  // Drawing a circle in the air with one pointing finger starts or finishes a loop. Follows the heading of the fingertip until it has turned all the way round.
+  let spunAt = -1e9;
+  function circleAt(h, p, now) {
+    const R = ref(), {x, y} = p[8]; let c = h.circ;
+    if (pointing(p) && !h.point?.on) h.ptAt = now; else if (now - (h.ptAt ?? -1e9) > 130) { h.circ = null; return; }
+    if (!c) { h.circ = {pts: [{x, y, t: now, a: 0}], head: null}; return; }
+    const z = c.pts.at(-1), dx = x - z.x, dy = y - z.y, d = Math.hypot(dx, dy);
+    if (d < R * .022) { if (now - z.t > 260) h.circ = null; return; }
+    const head = Math.atan2(dy, dx); let turn = c.head == null ? 0 : head - c.head; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); if (Math.abs(turn) > 1.5) { h.circ = null; return; } // a sharp corner is not a circle
+    c.head = head; c.pts.push({x, y, t: now, a: z.a + turn}); while (now - c.pts[0].t > 2400) c.pts.shift();
+    const last = c.pts.at(-1).a, k = c.pts.reduce((b, q, i) => Math.abs(last - q.a) > Math.abs(last - c.pts[b].a) ? i : b, 0), part = c.pts.slice(k); c.turn = Math.abs(last - c.pts[k].a) / 6.283; c.from = c.pts[k].t;
+    if (c.turn < .92 || c.done) return;
+    const mx = part.reduce((a, q) => a + q.x, 0) / part.length, my = part.reduce((a, q) => a + q.y, 0) / part.length, rs = part.map(q => Math.hypot(q.x - mx, q.y - my)), m = rs.reduce((a, b) => a + b, 0) / rs.length, sd = Math.sqrt(rs.reduce((a, b) => a + (b - m) ** 2, 0) / rs.length);
+    if (m < R * .04 || m > R * .32 || sd > m * .4 || part.length < 6) return;
+    c.done = true; if (now - spunAt < 1500) return; spunAt = now; globalThis.UI?.circle?.((now - c.from) / 1000);
+  }
+
   // Hands. found: [[{x,y} × 21] ...] in stage pixels; now in ms.
   let hands = [];
   function track(found, now) {
@@ -111,13 +128,14 @@ const App = (() => {
       const palm = Math.max(Math.hypot(p[5].x - p[17].x, p[5].y - p[17].y), Math.hypot(p[0].x - p[9].x, p[0].y - p[9].y) * .62, 8), gap = Math.hypot(p[4].x - p[8].x, p[4].y - p[8].y) / palm;
       const was = h.pinch; h.pinch = !lock && (was ? gap < .52 : gap < .36); h.gap = gap;
       const mx = (p[4].x + p[8].x) / 2, my = (p[4].y + p[8].y) / 2, k = h.pinch && was ? .55 : 1; h.px = h.px == null ? mx : h.px + (mx - h.px) * k; h.py = h.py == null ? my : h.py + (my - h.py) * k;
-      if (h.pinch && !was) { h.px = mx; h.py = my; const n = near(mx, my, R * .085); const o = hands.find(q => q !== h && q.pinch && q.seen >= now - 100), close = o && Math.hypot(o.px - mx, o.py - my) < R * .45;
+      if (h.pinch && !was) { h.px = mx; h.py = my; h.tile = globalThis.UI?.tileAt?.(mx, my); const n = h.tile ? {} : near(mx, my, R * .085); const o = hands.find(q => q !== h && q.pinch && q.seen >= now - 100), close = o && Math.hypot(o.px - mx, o.py - my) < R * .45;
         // Two hands pinching close together always start a new string, even beside an old one
-        if (close && !o.free && now - o.since < 450) { if (o.grab) undo(); o.grab = o.pull = null; o.free = true; } h.since = now;
-        if (close && o.free) h.free = true; else if (n.e && !held(n.e.s)) { snap(); h.grab = n.e; } else if (n.b && !held(n.b.s)) h.pull = {...n.b, x: mx, y: my, bend: Studio.ringing(n.b.s.id)}; else h.free = true; h.off = 0; }
+        if (h.tile) { /* holding a loop */ } else if (close && !o.free && !o.tile && now - o.since < 450) { if (o.grab) undo(); o.grab = o.pull = null; o.free = true; } h.since = now;
+        if (h.tile) { /* holding a loop */ } else if (close && o.free) h.free = true; else if (n.e && !held(n.e.s)) { snap(); h.grab = n.e; } else if (n.b && !held(n.b.s)) h.pull = {...n.b, x: mx, y: my, bend: Studio.ringing(n.b.s.id)}; else h.free = true; h.off = 0; }
       if (!h.pinch && was) release(h);
       const dt = Math.max(8, now - h.seen) / 1000, prev = h.prev;
-      if (h.grab) moveEnd(h.grab, h.px, h.py); else if (h.pull) { h.pull.x = h.px; h.pull.y = h.py; if (h.pull.bend) tug(h.pull.s, h.pull, h.px, h.py, .16); }
+      if (!lock && !h.pinch) circleAt(h, p, now); else h.circ = null;
+      if (h.tile) UI.tileDrag(h.tile, h.px, h.py); else if (h.grab) moveEnd(h.grab, h.px, h.py); else if (h.pull) { h.pull.x = h.px; h.pull.y = h.py; if (h.pull.bend) tug(h.pull.s, h.pull, h.px, h.py, .16); }
       else if (h.pinch) { if (h.tap) { const q = h.tap; h.tap = null; lift(q); } if (h.point?.on) letGo(h); h.point = null; }
       else if (!lock && pointAt(h, p, now)) { if (h.tap) { const q = h.tap; h.tap = null; lift(q); } }
       else if (!lock && tapAt(h, p, now, dt)) { /* tapping with one finger */ }
@@ -157,6 +175,7 @@ const App = (() => {
     if (!Studio.recording) pluck(s, .4, .5); tell('resized'); Studio.save(); if (Studio.ctx) Studio.warm();
   }
   function release(h) {
+    if (h.tile) { UI.tileDrop(h.tile); h.tile = null; }
     if (h.point?.on) letGo(h); h.point = null; if (h.tap) { const q = h.tap; h.tap = null; lift(q); }
     if (h.grab) { const q = h.grab; h.grab = null; drop(q); }
     if (h.pull) { const {s, u, x, y} = h.pull, d = Math.hypot((s.x1 + (s.x2 - s.x1) * u) * W - x, (s.y1 + (s.y2 - s.y1) * u) * H - y) / ref(), bent = h.pull.bend; h.pull = null; if (bent) slack(s); else if (d > .02 && strs.includes(s)) pluck(s, .25 + d * 4, u); }
@@ -204,9 +223,10 @@ const App = (() => {
       if (ready && !lock) for (let k = 1; k <= frets(); k++) { const f = nut(s) ? fretAt(k) : 1 - fretAt(k), on = press.some(q => q.k === k); g.fillStyle = on ? '#e8ff5a' : '#fff'; g.beginPath(); g.arc(x1 + (x2 - x1) * f, y1 + (y2 - y1) * f, on ? 13 : 4.5, 0, 7); g.fill(); }
       if (s.bend?.c > 20) { const c = s.bend.c, k = Math.round(c / 100), tuned = k && Math.abs(c - k * 100) < 12, t = `+${tuned ? k : (c / 100).toFixed(1)}`; g.font = '800 18px Gabarito, system-ui, sans-serif'; g.fillStyle = tuned ? '#e8ff5a' : '#fff'; g.textAlign = 'center'; g.fillText(t, s.bend.x, s.bend.y - 44); }
       if (s.fret && press.length) continue; // the note name would cover the frets
-      const t = name(s), mx = (x1 + x2) / 2, my = (y1 + y2) / 2; g.font = '700 15px Gabarito, system-ui, sans-serif'; const tw = g.measureText(t).width + 16; g.fillStyle = '#17090c'; g.beginPath(); g.roundRect(mx - tw / 2, my - 12, tw, 24, 12); g.fill(); g.fillStyle = s.a > .3 ? '#fff' : col; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, mx, my + 1);
+      const t = name(s), mx = (x1 + x2) / 2, my = (y1 + y2) / 2; fs = Math.max(14, Math.min(26, H * .31 / strs.length)); g.font = `800 ${fs}px Gabarito, system-ui, sans-serif`; const tw = g.measureText(t).width + fs; g.fillStyle = '#17090c'; g.beginPath(); g.roundRect(mx - tw / 2, my - fs * .72, tw, fs * 1.44, fs * .72); g.fill(); g.fillStyle = s.a > .3 ? '#fff' : col; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, mx, my + 1);
     }
     globalThis.UI?.paint?.(g, now);
+    for (const h of hands) if (h.circ?.turn > .28 && !h.circ.done) { const q = h.pts[8]; g.strokeStyle = '#e8ff5a'; g.lineWidth = 6; g.beginPath(); g.arc(q.x, q.y, 24, -Math.PI / 2, -Math.PI / 2 + Math.min(1, h.circ.turn / .92) * 6.283); g.stroke(); }
     for (const h of hands) if (h.pts) drawHand(g, h.pts, h.pinch);
     g.fillStyle = col; parts = parts.filter(p => (p.t -= dt * 1.8) > 0); for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 300 * dt; g.globalAlpha = p.t; g.fillRect(p.x, p.y, 3, 3); } g.globalAlpha = 1;
     requestAnimationFrame(frame); globalThis.UI?.frame?.(now);

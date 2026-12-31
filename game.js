@@ -100,7 +100,7 @@ const Game = (() => {
   function paint(g, now) {
     const W = App.W, H = App.H, col = '#e8ff5a', mid = s => [(s.x1 + s.x2) / 2 * W, (s.y1 + s.y2) / 2 * H];
     const glow = (s, a, w) => { g.globalAlpha = a; g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.moveTo(s.x1 * W, s.y1 * H); g.lineTo(s.x2 * W, s.y2 * H); g.stroke(); g.globalAlpha = 1; };
-    const tag = (s, t) => { const [x, y] = mid(s); g.font = '800 17px Gabarito, system-ui, sans-serif'; const w = g.measureText(t).width + 22; g.fillStyle = col; g.beginPath(); g.roundRect(x - w / 2, y - 15, w, 30, 15); g.fill(); g.fillStyle = '#17090c'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x, y + 1); };
+    const tag = (s, t) => { const [x, y] = mid(s); const fs = Math.max(17, Math.min(26, H * .31 / App.list.length)); g.font = `800 ${fs}px Gabarito, system-ui, sans-serif`; const w = g.measureText(t).width + fs * 1.2; g.fillStyle = col; g.beginPath(); g.roundRect(x - w / 2, y - fs * .8, w, fs * 1.6, fs * .8); g.fill(); g.fillStyle = '#17090c'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x, y + 1); };
     if (mode === 'learn' && i < end) { const n = notes[i], s = str(n.m), nx = i + 1 < end && notes[i + 1]; if (nx && nx.m !== n.m && str(nx.m)) glow(str(nx.m), .28, 5); if (s) { glow(s, .5 + .3 * Math.sin(now / 180), 14); glow(s, 1, 5); tag(s, NAMES[n.m % 12] + (nx && nx.m === n.m ? ' again' : '')); } }
     if (mode === 'play' && S.ctx) {
       const t = S.ctx.currentTime - lag() - t0, ahead = Math.max(1.1, 2 * beatSec); let first = true, shown = 0;

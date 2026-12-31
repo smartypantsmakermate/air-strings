@@ -20,9 +20,11 @@ const Tutor = (() => {
     drag: {t: 'Change its length', d: 'Drag the dot at the end of a string, then let go.', on: 'resized', ok: 'Shorter is higher, longer is lower.', tip: 'Start right on the round dot at either end.', art: 'drag', strings: 1},
     inst: {t: 'Change instrument', d: 'Slide the instrument row and tap a new one. Then play a string to hear it.', on: 'pluck', gate: () => S.song.inst !== step().was, ok: 'There are 13 to try.', spot: 'insts', strings: 1},
     record: {t: 'Record yourself', d: 'Tap Record and wait for the count of four. Play something, then tap Stop.', on: 'take', ok: 'Here is what you played.', spot: 'rec', tip: 'Nothing is saved until you play at least one note after the count.', strings: 1},
+    loop: {t: 'Make a loop', d: 'Draw a circle in the air with one finger. After the count, play a few notes, then circle again.', on: 'loop', ok: 'It repeats in the corner while you play on. Tap it to pause.', tip: 'Point with one finger and draw a round circle, about the size of an orange.', art: 'loop', strings: 1},
+    loop2: {t: 'Make a loop', d: 'Press Loop. After the count, play a few notes, then press it again.', on: 'loop', ok: 'It repeats in the corner while you play on. Tap it to pause.', spot: 'loopB', strings: 1},
     end: {t: 'You are ready to play', d: 'Tap Songs to learn a famous tune. Tap the microphone to sing, and open Studio to save your music. Tap ? to see this again.', spot: 'songsB', last: true}
   };
-  const PATH = {cam: ['hands', 'stretch', 'flick', 'bend', 'tap', 'point', 'inst', 'record', 'end'], touch: ['swipe', mouse ? 'sets' : 'two', 'press', 'tap2', 'drag', 'inst', 'record', 'end']};
+  const PATH = {cam: ['hands', 'stretch', 'flick', 'bend', 'tap', 'point', 'inst', 'loop', 'record', 'end'], touch: ['swipe', mouse ? 'sets' : 'two', 'press', 'tap2', 'drag', 'inst', 'loop2', 'record', 'end']};
   const step = () => steps[n];
 
   function start(kind) { if (n >= 0) finish(); fresh = false; App.borrow(); App.setStrings([]); UI.say(''); steps = PATH[kind].map(k => ({k, ...STEP[k]})); $('tut').hidden = false; go(0); }
@@ -41,6 +43,7 @@ const Tutor = (() => {
     const s = step(); if (!s) return;
     if (type === 'take') { practice.forEach(t => t.solo = false); practice.push(...d); if (s.on !== type) return; // play the take back by itself
       d.forEach(t => t.solo = true); S.seek(d[0].at ?? d[0].start * S.beat()); S.start(false).catch(() => {}); return good(); }
+    if (type === 'loop') practice.push(...d);
     if (done || s.on !== type || (s.gate && !s.gate())) return;
     if (++count < (s.need || 1)) { $('tutD').textContent = `${s.d} ${s.need - count} more.`; return; }
     good();
@@ -67,6 +70,7 @@ const Tutor = (() => {
     press(t) { const k = ease(clamp((t - .25) / .4)) * (t > .85 ? 0 : 1), y = 40 + 34 * k; pulled(66, y); if (t < .85) tip(66, y); },
     tap(t) { const n = t < .5 ? 0 : 1, q = (t * 2) % 1, y = 52 - 22 * Math.abs(Math.cos(q * 3.14)); str(8, 56, 124, 50, 5 * (1 - q), t); hand('point', 48 + n * 34, y, 28); },
     tap2(t) { const n = t < .5 ? 0 : 1, q = (t * 2) % 1; str(8, 56, 124, 50, 0, t); tip(28, 55); if (q > .25 && q < .85) tip(68 + n * 30, 53 - n); },
+    loop(t) { const a = clamp((t - .05) / .7) * 6.283 - 1.571, x = 58 + 22 * Math.cos(a), y = 34 + 22 * Math.sin(a); c.strokeStyle = '#e8ff5a'; c.lineWidth = 4; c.beginPath(); c.arc(58, 34, 22, -1.571, a); c.stroke(); hand('point', x, y, 26); },
     swipe(t) { const k = ease(clamp((t - .05) / .5)), y = 8 + 88 * k; [28, 52, 76].forEach((v, i) => { const h = (y - v) / 60; str(12 + i * 5, v + 4, 120 - i * 5, v - 4, h > 0 && t < .95 ? 7 * (1 - clamp((t - .1 - i * .12) / .7)) : 0, t); }); if (t < .7) tip(66, y); },
     two(t) { const k = ease(clamp((t - .15) / .5)), a = 58 - 36 * k, b = 74 + 36 * k; if (k > .02) str(a, 58, b, 48); if (t < .85) { tip(a, 58); tip(b, 48); } },
     drag(t) { const k = ease(clamp((t - .15) / .6)), x = 116 - 46 * k; str(14, 58, x, 50); tip(x, 50); }
