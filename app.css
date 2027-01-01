@@ -99,9 +99,10 @@ summary{min-height:40px;display:flex;align-items:center;cursor:pointer;color:var
 .loop .x{position:absolute;right:-8px;top:-8px;width:30px;height:30px;min-height:0;padding:0;border-radius:50%;background:#4a2320;color:#fff}.loop .x svg{width:14px;height:14px}
 @keyframes shrink{from{transform:translate(0,120px) scale(3);opacity:0}}
 @media(prefers-reduced-motion:reduce){.loop.new{animation:none}}
+#loopB{flex:1 1 auto;background:#5a2b26}
 #loopB[aria-pressed=true]{background:#e8ff5a;color:#17090c}
 #rec:disabled{opacity:.45}
-@media(max-width:430px){#bar{gap:6px}#bar button{padding:0 11px}#bar #rec{padding:0 4px;gap:6px}#clock{min-width:38px}}
-@media(max-width:560px){#soundB span,#loopB span{display:none}}
+@media(max-width:430px){#bar{gap:6px}#bar button{padding:0 11px}#bar #rec{padding:0 4px;gap:6px}#bar #loopB{padding:0 4px;gap:5px}#clock{display:none}}
+@media(max-width:560px){#soundB span{display:none}}
 .game #loops{display:none}
 .game #soundB span{display:inline!important}

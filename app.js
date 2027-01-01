@@ -71,7 +71,7 @@ const App = (() => {
   const along = (s, x, y) => { const x1 = s.x1 * W, y1 = s.y1 * H, rx = s.x2 * W - x1, ry = s.y2 * H - y1, u = ((x - x1) * rx + (y - y1) * ry) / (rx * rx + ry * ry || 1), v = Math.min(1, Math.max(0, u)); return {u, d: Math.hypot(x1 + v * rx - x, y1 + v * ry - y)}; };
   // A pointing hand taps: its fingertip lands on a string, may slide along it, and lifts away. Very fast sweeps still pluck.
   function tapAt(h, p, now, dt) {
-    const R = ref(), x = p[8].x, y = p[8].y, turning = (h.circ?.turn || 0) > .28, ok = pointing(p) && !h.point && !turning, q = h.tap;
+    const R = ref(), x = p[8].x, y = p[8].y, turning = curving(h, now), ok = pointing(p) && !h.point && !turning, q = h.tap;
     if (q) {
       if (ok) q.ok = now; const {u, d} = along(q.s, x, y);
       if (!strs.includes(q.s) || now - q.ok > 130 || d > R * .06 || u < -.03 || u > 1.03) { h.tap = null; h.last[q.s.id] = now; lift(q, now - q.at > 90 && !turning); return ok || turning; }
@@ -102,19 +102,22 @@ const App = (() => {
   function stretch(a, b, ax, ay, bx, by) { if (strs.length >= 14) return; snap(); const s = add({x1: ax / W, y1: ay / H, x2: bx / W, y2: by / H, d: 0, ch: song.chord}); s.fresh = 1; s.d = toDeg(len(s)); a.grab = {s, k: 1}; b.grab = {s, k: 2}; a.free = b.free = a.pull = b.pull = null; }
 
   // Drawing a circle in the air with one pointing finger starts or finishes a loop. Follows the heading of the fingertip until it has turned all the way round.
-  let spunAt = -1e9;
+  let spunAt = -1e9; const TURN = .74; // three quarters of the way round is enough
+  const curving = (h, now) => { const c = h.circ; if (!(c?.turn > .55)) return false; const z = c.pts.at(-1), q = c.pts.find(q => now - q.t < 450); return !!q && q !== z && Math.abs(z.a - q.a) > .63; }; // still going round, not a straight slide or a tap
   function circleAt(h, p, now) {
     const R = ref(), {x, y} = p[8]; let c = h.circ;
-    if (pointing(p) && !h.point?.on) h.ptAt = now; else if (now - (h.ptAt ?? -1e9) > 130) { h.circ = null; return; }
+    // The hand only has to look roughly like pointing, for most of the way: fingers that are not stretched out flat
+    const from0 = i => Math.hypot(p[i].x - p[0].x, p[i].y - p[0].y), curled = [[12, 10], [16, 14], [20, 18]].filter(([t, k]) => from0(t) < from0(k) * 1.12 || from0(t) < from0(8) * .8).length;
+    if (curled >= 2 && !h.point?.on) h.ptAt = now; else if (h.point?.on || now - (h.ptAt ?? -1e9) > 420) { h.circ = null; return; }
     if (!c) { h.circ = {pts: [{x, y, t: now, a: 0}], head: null}; return; }
     const z = c.pts.at(-1), dx = x - z.x, dy = y - z.y, d = Math.hypot(dx, dy);
-    if (d < R * .022) { if (now - z.t > 260) h.circ = null; return; }
-    const head = Math.atan2(dy, dx); let turn = c.head == null ? 0 : head - c.head; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); if (Math.abs(turn) > 1.5) { h.circ = null; return; } // a sharp corner is not a circle
-    c.head = head; c.pts.push({x, y, t: now, a: z.a + turn}); while (now - c.pts[0].t > 2400) c.pts.shift();
+    if (d < R * .022) { if (now - z.t > 450) h.circ = null; return; }
+    const head = Math.atan2(dy, dx); let turn = c.head == null ? 0 : head - c.head; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); if (Math.abs(turn) > 1.9) { if (c.odd) h.circ = null; else c.odd = true; return; } c.odd = false; // one stray reading is skipped; a sharp corner is not a circle
+    c.head = head; c.pts.push({x, y, t: now, a: z.a + turn}); while (now - c.pts[0].t > 3600) c.pts.shift();
     const last = c.pts.at(-1).a, k = c.pts.reduce((b, q, i) => Math.abs(last - q.a) > Math.abs(last - c.pts[b].a) ? i : b, 0), part = c.pts.slice(k); c.turn = Math.abs(last - c.pts[k].a) / 6.283; c.from = c.pts[k].t;
-    if (c.turn < .92 || c.done) return;
+    if (c.turn < TURN || c.done) return;
     const mx = part.reduce((a, q) => a + q.x, 0) / part.length, my = part.reduce((a, q) => a + q.y, 0) / part.length, rs = part.map(q => Math.hypot(q.x - mx, q.y - my)), m = rs.reduce((a, b) => a + b, 0) / rs.length, sd = Math.sqrt(rs.reduce((a, b) => a + (b - m) ** 2, 0) / rs.length);
-    if (m < R * .04 || m > R * .32 || sd > m * .4 || part.length < 6) return;
+    if (m < R * .04 || m > R * .45 || sd > m * .45 || part.length < 5) return;
     c.done = true; if (now - spunAt < 1500) return; spunAt = now; globalThis.UI?.circle?.((now - c.from) / 1000);
   }
 
@@ -134,7 +137,7 @@ const App = (() => {
         if (h.tile) { /* holding a loop */ } else if (close && o.free) h.free = true; else if (n.e && !held(n.e.s)) { snap(); h.grab = n.e; } else if (n.b && !held(n.b.s)) h.pull = {...n.b, x: mx, y: my, bend: Studio.ringing(n.b.s.id)}; else h.free = true; h.off = 0; }
       if (!h.pinch && was) release(h);
       const dt = Math.max(8, now - h.seen) / 1000, prev = h.prev;
-      if (!lock && !h.pinch) circleAt(h, p, now); else h.circ = null;
+      if (!lock && !h.tile && (!h.pinch || (h.free && !hands.some(q => q !== h && q.pinch)))) circleAt(h, p, now); else h.circ = null;
       if (h.tile) UI.tileDrag(h.tile, h.px, h.py); else if (h.grab) moveEnd(h.grab, h.px, h.py); else if (h.pull) { h.pull.x = h.px; h.pull.y = h.py; if (h.pull.bend) tug(h.pull.s, h.pull, h.px, h.py, .16); }
       else if (h.pinch) { if (h.tap) { const q = h.tap; h.tap = null; lift(q); } if (h.point?.on) letGo(h); h.point = null; }
       else if (!lock && pointAt(h, p, now)) { if (h.tap) { const q = h.tap; h.tap = null; lift(q); } }
@@ -226,7 +229,7 @@ const App = (() => {
       const t = name(s), mx = (x1 + x2) / 2, my = (y1 + y2) / 2; fs = Math.max(14, Math.min(26, H * .31 / strs.length)); g.font = `800 ${fs}px Gabarito, system-ui, sans-serif`; const tw = g.measureText(t).width + fs; g.fillStyle = '#17090c'; g.beginPath(); g.roundRect(mx - tw / 2, my - fs * .72, tw, fs * 1.44, fs * .72); g.fill(); g.fillStyle = s.a > .3 ? '#fff' : col; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, mx, my + 1);
     }
     globalThis.UI?.paint?.(g, now);
-    for (const h of hands) if (h.circ?.turn > .28 && !h.circ.done) { const q = h.pts[8]; g.strokeStyle = '#e8ff5a'; g.lineWidth = 6; g.beginPath(); g.arc(q.x, q.y, 24, -Math.PI / 2, -Math.PI / 2 + Math.min(1, h.circ.turn / .92) * 6.283); g.stroke(); }
+    for (const h of hands) if (!h.circ?.done && h.circ?.turn > .3) { const q = h.pts[8]; g.strokeStyle = '#e8ff5a'; g.lineWidth = 6; g.beginPath(); g.arc(q.x, q.y, 24, -Math.PI / 2, -Math.PI / 2 + Math.min(1, h.circ.turn / TURN) * 6.283); g.stroke(); }
     for (const h of hands) if (h.pts) drawHand(g, h.pts, h.pinch);
     g.fillStyle = col; parts = parts.filter(p => (p.t -= dt * 1.8) > 0); for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 300 * dt; g.globalAlpha = p.t; g.fillRect(p.x, p.y, 3, 3); } g.globalAlpha = 1;
     requestAnimationFrame(frame); globalThis.UI?.frame?.(now);

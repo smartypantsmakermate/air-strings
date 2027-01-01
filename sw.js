@@ -1,6 +1,6 @@
 // Network first with a freshness check, so a new release arrives whole; the saved copy is only for offline use.
 // The large hand-tracking files never change, so they stay in a cache of their own between releases.
-const C = 'air-strings-9', BIG = 'air-strings-vendor-1';
+const C = 'air-strings-10', BIG = 'air-strings-vendor-1';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== C && x !== BIG).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

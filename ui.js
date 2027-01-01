@@ -1,7 +1,7 @@
 /* Controls: dock, sheets, tracks, export, start screen. */
 window.UI ||= {};
 // A browser can hold an older index.html than these scripts. If so, fetch the matching page once.
-const BUILD = '9';
+const BUILD = '10';
 if (document.querySelector('meta[name=build]')?.content !== BUILD) { let again; try { again = sessionStorage.getItem('build') === BUILD; sessionStorage.setItem('build', BUILD); } catch { again = true; } if (!again) location.replace(location.pathname + '?b=' + BUILD); }
 {
   const $ = i => document.getElementById(i), S = Studio, song = S.song, cap = s => Math.round(s * 100) + '%';
@@ -180,6 +180,7 @@ if (document.querySelector('meta[name=build]')?.content !== BUILD) { let again; 
   UI.frame = now => {
     Tutor.frame(now); Game.frame(now); tiles(); if (box.children.length) drawTiles();
     const off = $('intro').hidden && S.ctx?.state !== 'running'; if (!off) offAt = 0; else offAt ||= now; const showS = off && now - offAt > 900; if ($('sndB').hidden === showS) $('sndB').hidden = !showS;
+    if (S.recording && innerWidth <= 430) { const l = 'Stop ' + $('clock').textContent, e = $('rec').querySelector('span'); if (e.textContent !== l) e.textContent = l; } // narrow screens have no separate clock
     if (S.playing) { const rel = S.ctx.currentTime - S.t0, b = Math.floor(rel / S.beat() + 1e-6), n = song.beats, from = Math.round((S.loop ? S.loop.from : S.recFrom) / S.beat()); $('clock').textContent = `${Math.floor(Math.max(0, b) / n) + 1}.${Math.max(0, b) % n + 1}`; $('count').textContent = (S.recording || S.loop) && b < from && b >= from - n ? b - from + n + 1 : ''; }
     else { const b = Math.floor(S.pos / S.beat() + 1e-6); $('clock').textContent = `${Math.floor(b / song.beats) + 1}.${b % song.beats + 1}`; if ($('count').textContent) $('count').textContent = ''; }
     if (S.mic) { const l = S.mic.level; $('lvl').style.transform = `scaleX(${Math.min(1, Math.sqrt(l))})`; $('lvl').className = l > .97 ? 'hot' : ''; }
